@@ -480,7 +480,7 @@ export interface RoomDetail {
   isOwner: boolean;
   onLeaderboard: boolean;
   members: { userId: string; name: string; isOwner: boolean; isMe: boolean }[];
-  shares: { shareId: string; title: string; sharedBy: string; isMine: boolean; saved: boolean; saveCount: number; createdAt: string | null }[];
+  shares: { shareId: string; title: string; sharedBy: string; isMine: boolean; guideId: string | null; saved: boolean; saveCount: number; createdAt: string | null }[];
   leaderboard: LeaderboardEntry[];
   battles: BattleSummary[];
 }
@@ -519,12 +519,14 @@ export class ApiError extends Error {
   }
 }
 
+const NETWORK_MESSAGE = "Can't reach Study Mate right now. Check your internet connection and try again.";
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, init);
   } catch {
-    throw new ApiError("Can't reach Study Mate. Check that the backend is running.", 0, "NETWORK");
+    throw new ApiError(NETWORK_MESSAGE, 0, "NETWORK");
   }
   if (res.status === 204) return undefined as T;
   const data: unknown = await res.json().catch(() => null);
@@ -683,54 +685,59 @@ export async function uploadPhotos(files: File[], title: string, onProgress: (fr
     form.append("photos", blob, files[i]!.name.replace(/\.[^.]+$/, "") + ".jpg");
     onProgress(((i + 1) / files.length) * 0.3);
   }
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/upload/photos");
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(0.3 + (e.loaded / e.total) * 0.6);
-    xhr.onload = () => {
-      let data: unknown = null;
-      try {
-        data = JSON.parse(xhr.responseText);
-      } catch {
-        /* non-JSON error page */
-      }
-      if (xhr.status >= 200 && xhr.status < 300) resolve(data as UploadedDocument);
-      else {
-        const err = (data as { error?: { message?: string; code?: string } } | null)?.error;
-        if (xhr.status === 401 && err?.code === "UNAUTHENTICATED") redirectToLogin();
-        if (xhr.status === 403 && err?.code === "SIGN_UP_REQUIRED") redirectToSignup();
-        reject(new ApiError(err?.message ?? "The photos couldn't be uploaded. Please try again.", xhr.status, err?.code ?? "UNKNOWN"));
-      }
-    };
-    xhr.onerror = () => reject(new ApiError("Can't reach Study Mate. Check your connection and try again.", 0, "NETWORK"));
-    xhr.send(form);
-  });
+  return sendUpload("/api/upload/photos", form, (f) => onProgress(0.3 + f * 0.7), "The photos couldn't be uploaded. Please try again.");
 }
 
 /** Uploads with progress events (fetch can't report upload progress). */
 export function uploadDocument(file: File, onProgress: (fraction: number) => void): Promise<UploadedDocument> {
+  const form = new FormData();
+  form.append("file", file);
+  return sendUpload("/api/upload", form, onProgress, "The upload failed. Please try again.");
+}
+
+/**
+ * POSTs a form with upload progress, and turns every way it can fail into a message a student can act on:
+ * the connection dropping while sending, the server taking too long to read the file, or an error from the API.
+ */
+function sendUpload(url: string, form: FormData, onProgress: (fraction: number) => void, fallback: string): Promise<UploadedDocument> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/upload");
+    let sent = false; // the whole file reached the server; it was then being read
+    xhr.open("POST", url);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.upload.onload = () => {
+      sent = true;
+    };
     xhr.onload = () => {
       let data: unknown = null;
       try {
         data = JSON.parse(xhr.responseText);
       } catch {
-        /* non-JSON error page */
+        /* non-JSON error page, e.g. from the hosting proxy */
       }
-      if (xhr.status >= 200 && xhr.status < 300) resolve(data as UploadedDocument);
-      else {
-        const err = (data as { error?: { message?: string; code?: string } } | null)?.error;
-        if (xhr.status === 401 && err?.code === "UNAUTHENTICATED") redirectToLogin();
-        if (xhr.status === 403 && err?.code === "SIGN_UP_REQUIRED") redirectToSignup();
-        reject(new ApiError(err?.message ?? "The upload failed. Please try again.", xhr.status, err?.code ?? "UNKNOWN"));
-      }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(data as UploadedDocument);
+      const err = (data as { error?: { message?: string; code?: string } } | null)?.error;
+      if (xhr.status === 401 && err?.code === "UNAUTHENTICATED") redirectToLogin();
+      if (xhr.status === 403 && err?.code === "SIGN_UP_REQUIRED") redirectToSignup();
+      const message =
+        err?.message ??
+        (xhr.status === 413
+          ? "That file is too big to upload. Try a smaller file, or export fewer slides."
+          : xhr.status === 502 || xhr.status === 503 || xhr.status === 504
+            ? "Study Mate took too long to read this. Please try again in a minute, or upload fewer pages or photos."
+            : fallback);
+      reject(new ApiError(message, xhr.status, err?.code ?? "UNKNOWN"));
     };
-    xhr.onerror = () => reject(new ApiError("Can't reach Study Mate. Check that the backend is running.", 0, "NETWORK"));
-    const form = new FormData();
-    form.append("file", file);
+    xhr.onerror = () =>
+      reject(
+        new ApiError(
+          sent
+            ? "Your file was sent, but the connection dropped while Study Mate was reading it. Please try again, or upload fewer pages or photos."
+            : "The upload was interrupted. Check your internet connection and try again.",
+          0,
+          "NETWORK",
+        ),
+      );
     xhr.send(form);
   });
 }

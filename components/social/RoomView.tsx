@@ -84,8 +84,8 @@ export default function RoomView({ roomId }: { roomId: string }) {
     setBusy(null);
   };
 
-  const sharedIds = new Set(room.shares.filter((s) => s.isMine).map((s) => s.title));
-  const shareable = myGuides.filter((g) => !sharedIds.has(g.title));
+  const sharedIds = new Set(room.shares.filter((s) => s.isMine && s.guideId).map((s) => s.guideId));
+  const shareable = myGuides.filter((g) => !sharedIds.has(g.guideId));
   const top3 = room.leaderboard.slice(0, 3);
 
   return (

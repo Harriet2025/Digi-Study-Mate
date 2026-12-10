@@ -126,40 +126,43 @@ def _pdf() -> bytes:
     return (FIXTURES / "sample.pdf").read_bytes()
 
 
-def test_guest_trial_then_sign_up_keeps_the_work(client):
-    guest = _anon()
-    r = guest.post("/api/auth/guest")
-    assert r.status_code == 200 and r.json()["user"]["isGuest"] is True
-    assert guest.post("/api/auth/guest").json()["user"]["id"] == r.json()["user"]["id"]  # idempotent
+def test_new_visitors_must_create_an_account_to_upload(client, make_guest):
+    anon = _anon()
+    r = anon.post("/api/auth/guest")
+    assert r.status_code == 403 and r.json()["error"]["code"] == "SIGN_UP_REQUIRED"  # no new free trials
+    assert anon.post("/api/upload", files={"file": ("sample.pdf", _pdf(), "application/pdf")}).status_code == 401
 
-    doc = guest.post("/api/upload", files={"file": ("sample.pdf", _pdf(), "application/pdf")})
-    assert doc.status_code == 201
-    doc_id = doc.json()["documentId"]
-    # One upload only, and no audio, projects or defence practice on a trial.
-    second = guest.post("/api/upload", files={"file": ("sample.pdf", _pdf(), "application/pdf")})
-    assert second.status_code == 403 and second.json()["error"]["code"] == "SIGN_UP_REQUIRED"
+    guest, _ = make_guest()
+    for path, files in (("/api/upload", {"file": ("sample.pdf", _pdf(), "application/pdf")}), ("/api/upload/photos", {"photos": ("a.jpg", b"x", "image/jpeg")})):
+        r = guest.post(path, files=files)
+        assert r.status_code == 403 and r.json()["error"]["code"] == "SIGN_UP_REQUIRED", path
+    assert client.post("/api/upload", files={"file": ("sample.pdf", _pdf(), "application/pdf")}).status_code == 201
+
+
+def test_leftover_guest_trial_then_sign_up_keeps_the_work(client, make_guest):
+    guest, doc_id = make_guest(with_document=True)
+    assert guest.post("/api/auth/guest").json()["user"]["isGuest"] is True  # still recognised
+    # No audio, projects or defence practice on a trial.
     assert guest.post("/api/episodes", json={"documentId": doc_id}).json()["error"]["code"] == "SIGN_UP_REQUIRED"
     assert guest.get("/api/projects").json()["error"]["code"] == "SIGN_UP_REQUIRED"
     assert guest.get("/api/library").json()["error"]["code"] == "SIGN_UP_REQUIRED"
     assert guest.get("/api/insights").status_code == 403
     assert guest.post("/api/defense/questions", json={"documentId": doc_id}).status_code == 403
 
-    # Guests can't log in with a password, and the guest's email is never usable.
     r = guest.post("/api/auth/signup", json={"name": "Yaa", "email": "yaa@example.com", "password": "longenough"})
     assert r.status_code == 201
     me = r.json()["user"]
     assert me["isGuest"] is False and me["email"] == "yaa@example.com"
     assert any(d["documentId"] == doc_id for d in guest.get("/api/documents").json())
     assert guest.get("/api/projects").status_code == 200  # full account now
+    assert guest.post("/api/upload", files={"file": ("sample.pdf", _pdf(), "application/pdf")}).status_code == 201
 
 
-def test_guest_who_logs_in_merges_into_existing_account(client):
+def test_guest_who_logs_in_merges_into_existing_account(client, make_guest):
     owner = _anon()
     owner.post("/api/auth/signup", json={"name": "Esi", "email": "esi@example.com", "password": "longenough"})
 
-    guest = _anon()
-    guest.post("/api/auth/guest")
-    doc_id = guest.post("/api/upload", files={"file": ("sample.pdf", _pdf(), "application/pdf")}).json()["documentId"]
+    guest, doc_id = make_guest(with_document=True)
     r = guest.post("/api/auth/login", json={"email": "esi@example.com", "password": "longenough"})
     assert r.status_code == 200 and r.json()["user"]["email"] == "esi@example.com"
     assert any(d["documentId"] == doc_id for d in owner.get("/api/documents").json())

@@ -122,7 +122,9 @@ export default function StudySpace({ guideId, initialTab }: { guideId: string; i
           </div>
         )}
         {tab === "learn" && <LearnTab guide={guide} onFinish={() => switchTab("quiz")} onAsk={() => switchTab("ask")} />}
-        {tab === "ask" && <AskTab guide={guide} />}
+        {tab === "ask" && (
+          <AskTab guide={guide} onAnswered={(q, a) => setGuide((g) => (g ? { ...g, messages: [...g.messages, q, a] } : g))} />
+        )}
         {tab === "flashcards" && <ReviewSession guideId={guide.guideId} embedded />}
         {tab === "quiz" && <QuizTab guide={guide} onSubmitted={load} onReview={() => switchTab("learn")} />}
         {tab === "summary" && <SummaryTab guide={guide} />}

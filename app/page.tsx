@@ -87,8 +87,8 @@ function Hero() {
           </h1>
           <p className="mx-auto mt-5 max-w-md text-lg text-subtle lg:mx-0">Upload your slides. Learn, practise and present with confidence.</p>
           <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
-            <Link href="/upload" className={`${PRIMARY_BUTTON} w-full sm:w-auto`}>
-              <Upload className="size-4" aria-hidden="true" /> Try it free
+            <Link href={START_HREF} className={`${PRIMARY_BUTTON} w-full sm:w-auto`}>
+              <Upload className="size-4" aria-hidden="true" /> Get started free
             </Link>
             <Link
               href="/listen/demo"
@@ -97,7 +97,7 @@ function Hero() {
               <Play className="size-4 fill-current" aria-hidden="true" /> Hear a demo
             </Link>
           </div>
-          <p className="mt-3 text-sm text-subtle">No account needed for your first lesson.</p>
+          <p className="mt-3 text-sm text-subtle">Create a free account, then upload your first slides.</p>
           <ul className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-subtle lg:justify-start">
             {TRUST.map(({ icon: Icon, label }) => (
               <li key={label} className="flex items-center gap-1.5">
@@ -313,22 +313,23 @@ function Projects() {
   );
 }
 
+/** Visitors create an account first; signed-in visitors skip straight past the sign-up page to /upload. */
+const START_HREF = "/signup?next=%2Fupload";
+
 const TIERS: { name: string; price: string; note: string; items: string[]; cta: string; href: string; highlight?: boolean }[] = [
-  {
-    name: "Try it",
-    price: "Free",
-    note: "No account needed",
-    items: ["One lesson from up to 15 pages", "Flashcards, quiz and resources", "3 questions to the tutor"],
-    cta: "Try it now",
-    href: "/upload",
-  },
   {
     name: "Student",
     price: "Free during beta",
     note: "With a free account",
-    items: ["Study spaces for all your courses*", "Audio lessons with Alex & Sam", "Presentation coach: slides, script and walkthrough", "Progress, streaks and weak spots"],
+    items: [
+      "Study spaces for all your courses*",
+      "Flashcards, quizzes and a tutor for your notes",
+      "Audio lessons with Alex & Sam",
+      "Presentation coach: slides, script and walkthrough",
+      "Progress, streaks and weak spots",
+    ],
     cta: "Create a free account",
-    href: "/signup",
+    href: START_HREF,
     highlight: true,
   },
 ];
@@ -340,7 +341,7 @@ function Pricing() {
         <Eyebrow>Pricing</Eyebrow>
         <h2 className="mt-3 font-display text-3xl font-bold tracking-tight sm:text-4xl">Free while we&apos;re in beta</h2>
       </Reveal>
-      <div className="mt-12 grid grid-cols-1 gap-5 md:grid-cols-2">
+      <div className="mx-auto mt-12 grid max-w-md grid-cols-1 gap-5">
         {TIERS.map((t) => (
           <Reveal key={t.name} className="h-full">
             <div
@@ -387,8 +388,8 @@ function FinalCTA() {
         </span>
         <h2 className="mt-6 font-display text-3xl font-bold tracking-tight text-balance sm:text-5xl">Study smarter, starting today.</h2>
         <p className="mt-4 text-lg text-subtle">Upload your slides and see your first lesson in about a minute.</p>
-        <Link href="/upload" className={`${PRIMARY_BUTTON} mt-8`}>
-          Try it free <ArrowRight className="size-4" aria-hidden="true" />
+        <Link href={START_HREF} className={`${PRIMARY_BUTTON} mt-8`}>
+          Get started free <ArrowRight className="size-4" aria-hidden="true" />
         </Link>
       </Reveal>
     </section>

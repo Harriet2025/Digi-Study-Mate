@@ -131,7 +131,7 @@ def _bank(client, guide_id: str | None = None) -> str:
     return r.json()["bankId"]
 
 
-def test_past_paper_bank_and_predictions(client, make_client):
+def test_past_paper_bank_and_predictions(client, make_client, make_guest):
     gid = _guide(client)
     bank_id = _bank(client, gid)
     bank = client.get(f"/api/exams/banks/{bank_id}").json()
@@ -142,12 +142,7 @@ def test_past_paper_bank_and_predictions(client, make_client):
 
     # Private to the owner; members only.
     assert make_client().get(f"/api/exams/banks/{bank_id}").status_code == 404
-    from fastapi.testclient import TestClient
-
-    from app.main import app
-
-    guest = TestClient(app)
-    guest.post("/api/auth/guest")
+    guest, _ = make_guest()
     assert guest.get("/api/exams/banks").json()["error"]["code"] == "SIGN_UP_REQUIRED"
 
     # Validation

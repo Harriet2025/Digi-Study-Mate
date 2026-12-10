@@ -1,11 +1,11 @@
 import shutil
 
-from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from ..auth.deps import guest_limit
+from ..auth.deps import members_only
 from ..db import get_db
 from ..errors import AppError
 
@@ -29,10 +29,9 @@ def _document_json(d: Document) -> dict:
     }
 
 
-@router.post("/upload", status_code=201)
-def upload_document(request: Request, file: UploadFile = File(...), db: Session = Depends(get_db)) -> dict:
-    """Upload a .pdf or .pptx (max 25 MB). Extracts, cleans and chunks the text and stores it."""
-    guest_limit(request, db.scalar(select(func.count(Document.id))) or 0, 1)
+@router.post("/upload", status_code=201, dependencies=[Depends(members_only)])
+def upload_document(file: UploadFile = File(...), db: Session = Depends(get_db)) -> dict:
+    """Upload a .pdf or .pptx (max 25 MB). Extracts, cleans and chunks the text and stores it. Needs a full account."""
     data = file.file.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES:
         raise AppError("FILE_TOO_LARGE", 413, f"File exceeds the {MAX_FILE_BYTES // (1024 * 1024)} MB limit.")
@@ -43,15 +42,13 @@ def upload_document(request: Request, file: UploadFile = File(...), db: Session 
     return {**_document_json(document), "totalTokens": total_tokens}
 
 
-@router.post("/upload/photos", status_code=201)
+@router.post("/upload/photos", status_code=201, dependencies=[Depends(members_only)])
 async def upload_photos(
-    request: Request,
     photos: list[UploadFile] = File(...),
     title: str = Form("", max_length=200),
     db: Session = Depends(get_db),
 ) -> dict:
     """Photos of slides or notes (JPG, PNG or WebP; up to 20). Each photo is read by the AI and becomes a page."""
-    guest_limit(request, db.scalar(select(func.count(Document.id))) or 0, 1)
     if len(photos) > MAX_IMAGES:
         raise AppError("TOO_MANY_FILES", 400, f"Upload up to {MAX_IMAGES} photos at a time.")
     images = [await p.read(MAX_IMAGE_BYTES + 1) for p in photos]

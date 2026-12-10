@@ -310,14 +310,8 @@ def test_users_only_see_their_own_data(client, make_client):
     assert any(c["id"] == card["id"] for c in client.get(f"/api/flashcards?guideId={guide_id}&due=false").json()["cards"])
 
 
-def test_guest_trial_study_space_is_limited(make_client):
-    from fastapi.testclient import TestClient
-
-    from app.main import app
-
-    guest = TestClient(app)
-    guest.post("/api/auth/guest")
-    doc_id = _upload(guest)
+def test_guest_trial_study_space_is_limited(make_guest):
+    guest, doc_id = make_guest(with_document=True)
     r = guest.post("/api/guides", json={"documentId": doc_id, "pageStart": 1, "pageEnd": 50})
     assert r.status_code == 202
     g = guest.get(f"/api/guides/{r.json()['guideId']}").json()

@@ -393,7 +393,11 @@ export default function AudioPlayer({
       if (document.visibilityState === "hidden" && playingRef.current) saveProgress();
     };
     document.addEventListener("visibilitychange", onHide);
-    return () => document.removeEventListener("visibilitychange", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      // Leaving the player for another page in the app: keep the place and the listening time since the last save.
+      if (playingRef.current || listenedSinceSaveRef.current >= 1) saveProgress();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

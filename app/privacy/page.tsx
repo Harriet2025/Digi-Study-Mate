@@ -33,7 +33,7 @@ export default function PrivacyPage() {
       </section>
       <section>
         <h2>Free trials</h2>
-        <p>If you upload before creating an account, your trial lesson is kept for 7 days. Create an account to keep it; otherwise it&apos;s deleted automatically.</p>
+        <p>You need an account to upload. Trial lessons made before accounts were required are kept for 7 days; create an account to keep yours, otherwise it&apos;s deleted automatically.</p>
       </section>
       <section>
         <h2>Deleting your data</h2>

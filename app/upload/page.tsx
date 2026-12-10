@@ -1,3 +1,4 @@
+import MembersOnly from "@/components/auth/MembersOnly";
 import UploadFlow from "@/components/upload/UploadFlow";
 import { Page, PageHeader } from "@/components/ui";
 
@@ -13,7 +14,9 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
         description="PDF or PowerPoint. We'll take you through it step by step."
       />
       <div className="mt-8">
-        <UploadFlow initialDocumentId={typeof documentId === "string" ? documentId : undefined} />
+        <MembersOnly>
+          <UploadFlow initialDocumentId={typeof documentId === "string" ? documentId : undefined} />
+        </MembersOnly>
       </div>
     </Page>
   );

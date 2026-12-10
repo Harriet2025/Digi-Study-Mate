@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpenText, Camera, FileText, Gift, Layers, type LucideIcon, MessageCircleQuestion, Network, PlayCircle, Sparkles, Trophy } from "lucide-react";
+import { BookOpenText, Camera, FileText, Layers, type LucideIcon, MessageCircleQuestion, Network, PlayCircle, Sparkles, Trophy } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -19,7 +19,6 @@ import {
   type UploadedDocument,
 } from "@/lib/api";
 import { Button, Card, ChoiceGroup, ErrorNote, Icons, LoadingBlock, ProgressBar, Spinner } from "@/components/ui";
-import { ensureSession } from "@/lib/auth";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 /** Groq's free tier handles roughly 10 pages per request. */
@@ -39,7 +38,6 @@ export default function UploadFlow({ initialDocumentId }: { initialDocumentId?: 
   const [error, setError] = useState<string | null>(null);
   const [uploadFraction, setUploadFraction] = useState(0);
   const [fileName, setFileName] = useState("");
-  const [isGuest, setIsGuest] = useState(false);
 
   // Coming from the library with an existing document.
   useEffect(() => {
@@ -63,8 +61,6 @@ export default function UploadFlow({ initialDocumentId }: { initialDocumentId?: 
       setUploadFraction(0);
       setStep("uploading");
       try {
-        const me = await ensureSession();
-        setIsGuest(me.isGuest);
         const uploaded = await uploadPhotos(photos, "Photos of slides", setUploadFraction);
         setDoc(uploaded);
         setStep("configure");
@@ -88,9 +84,6 @@ export default function UploadFlow({ initialDocumentId }: { initialDocumentId?: 
     setUploadFraction(0);
     setStep("uploading");
     try {
-      // No account yet? Start a free trial so they can see their lesson before signing up.
-      const me = await ensureSession();
-      setIsGuest(me.isGuest);
       const uploaded = await uploadDocument(file, setUploadFraction);
       setDoc(uploaded);
       setStep("configure");
@@ -110,7 +103,6 @@ export default function UploadFlow({ initialDocumentId }: { initialDocumentId?: 
         (doc ? (
           <LessonForm
             doc={doc}
-            isGuest={isGuest}
             onChangeFile={() => {
               setDoc(null);
               setStep("pick");
@@ -224,7 +216,7 @@ function UploadingCard({ fileName, fraction }: { fileName: string; fraction: num
   );
 }
 
-function LessonForm({ doc, isGuest, onChangeFile }: { doc: UploadedDocument; isGuest: boolean; onChangeFile: () => void }) {
+function LessonForm({ doc, onChangeFile }: { doc: UploadedDocument; onChangeFile: () => void }) {
   const router = useRouter();
   const unit = unitOf(doc.sourceType);
   const [title, setTitle] = useState(doc.filename.replace(/\.(pdf|pptx)$/i, ""));
@@ -369,23 +361,13 @@ function LessonForm({ doc, isGuest, onChangeFile }: { doc: UploadedDocument; isG
             );
           })}
         </ul>
-        {isGuest ? (
-          <p className="flex items-start gap-3 rounded-2xl border border-line bg-canvas px-4 py-3 text-sm text-subtle">
-            <Gift className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
-            <span>
-              <span className="font-semibold text-ink">Free trial:</span> your first lesson covers up to 15 {unit}s. Create a free
-              account afterwards to keep it and unlock audio lessons and the presentation coach.
-            </span>
-          </p>
-        ) : (
-          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line bg-canvas px-4 py-3">
+        <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line bg-canvas px-4 py-3">
           <input type="checkbox" checked={withAudio} onChange={(e) => setWithAudio(e.target.checked)} className="mt-1 size-4 accent-brand" />
           <span>
             <span className="block font-semibold">Also make an audio version with Alex &amp; Sam</span>
             <span className="block text-sm text-subtle">A podcast-style lesson for listening on the go. Uses ElevenLabs voice credit.</span>
           </span>
         </label>
-        )}
         {withAudio && (
           <div className="space-y-5">
             <ChoiceGroup label="Audio length" value={minutes} onChange={setMinutes} options={LENGTHS} />
@@ -398,7 +380,6 @@ function LessonForm({ doc, isGuest, onChangeFile }: { doc: UploadedDocument; isG
 
       <div className="flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Link
-          hidden={isGuest}
           href={`/practice?documentId=${doc.documentId}&pageStart=${pageStart}&pageEnd=${pageEnd}`}
           className="text-center text-sm font-medium text-brand-deep underline-offset-4 hover:underline"
         >

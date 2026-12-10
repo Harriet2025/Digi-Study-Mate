@@ -14,7 +14,8 @@ const SUGGESTIONS = [
 ];
 
 /** Chat with a tutor that answers from the student's own pages and cites them. */
-export default function AskTab({ guide }: { guide: GuideDetail }) {
+/** `onAnswered` keeps the conversation in the parent, so it is still there after switching tabs and back. */
+export default function AskTab({ guide, onAnswered }: { guide: GuideDetail; onAnswered?: (question: ChatMessage, answer: ChatMessage) => void }) {
   const [messages, setMessages] = useState<ChatMessage[]>(guide.messages);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -37,6 +38,7 @@ export default function AskTab({ guide }: { guide: GuideDetail }) {
     try {
       const { question, answer } = await api.askTutor(guide.guideId, message);
       setMessages((m) => [...m.filter((x) => x.id !== pending.id), question, answer]);
+      onAnswered?.(question, answer);
     } catch (err) {
       setMessages((m) => m.filter((x) => x.id !== pending.id));
       setDraft(message);

@@ -46,3 +46,38 @@ def make_client(client):
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture
+def make_guest(client):
+    """A free-trial guest left over from before trials were closed (new ones can't be started).
+
+    Returns (browser, document_id); with_document=True gives the guest the one PDF a trial allowed.
+    """
+
+    def make(with_document: bool = False):
+        from fastapi.testclient import TestClient
+        from sqlalchemy.orm import Session
+
+        from app.auth.deps import SESSION_COOKIE
+        from app.auth.scoping import acting_as
+        from app.auth.service import create_guest, create_session
+        from app.db import get_engine
+        from app.ingestion.service import ingest_document
+        from app.ingestion.validate import validate_upload
+        from app.main import app
+
+        doc_id = None
+        with Session(get_engine()) as db:
+            guest = create_guest(db)
+            token = create_session(db, guest)
+            if with_document:
+                with acting_as(guest.id):
+                    upload = validate_upload("sample.pdf", "application/pdf", (FIXTURES / "sample.pdf").read_bytes())
+                    doc_id = ingest_document(db, upload)[0].id
+                    db.commit()
+        browser = TestClient(app)
+        browser.cookies.set(SESSION_COOKIE, token)
+        return browser, doc_id
+
+    return make

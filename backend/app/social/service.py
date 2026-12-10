@@ -234,6 +234,8 @@ def room_detail(db: Session, user: User, room_id: str) -> dict:
                     "title": s.title,
                     "sharedBy": display_name(users[s.shared_by]) if s.shared_by in users else "A former member",
                     "isMine": s.shared_by == user.id,
+                    #: Only for your own shares (others' study spaces stay private).
+                    "guideId": s.guide_id if s.shared_by == user.id else None,
                     "saved": user.id in (s.saved_by or []),
                     "saveCount": len(s.saved_by or []),
                     "createdAt": s.created_at.isoformat() if s.created_at else None,

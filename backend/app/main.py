@@ -60,7 +60,8 @@ app.add_middleware(
 app.include_router(auth.router)
 
 # Everything else needs a signed-in user, and only ever sees that user's data (see auth/scoping.py).
-# Guests (free trial) can upload once and study it; the library, progress, audio, projects and defence practice need an account.
+# New visitors must create an account before uploading. Trial guests from before that change can still open their
+# one study space (documents, guides, flashcards, media) until they sign up; everything else needs a full account.
 for module in (documents, guides, flashcards, media):
     app.include_router(module.router, dependencies=[Depends(require_user)])
 for module in (study, episodes, projects, ask, defense, exams, social):

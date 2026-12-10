@@ -33,7 +33,7 @@ export default function MobileNav() {
       {open && (
         <nav id="mobile-nav" aria-label="Main" className="absolute inset-x-0 top-16 max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-line bg-canvas px-4 pt-2 pb-5 shadow-lg sm:px-6">
           <ul className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-            {[{ href: "/upload", label: user ? "Study new notes" : "Try it free", icon: Plus }, ...items].map((item) => (
+            {[{ href: user ? "/upload" : "/signup?next=%2Fupload", label: user ? "Study new notes" : "Get started free", icon: Plus }, ...items].map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}

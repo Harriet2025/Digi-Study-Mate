@@ -279,6 +279,7 @@ def regenerate_practice(db: Session, guide_id: str) -> StudyGuide:
     if guide.status != "ready":
         raise AppError("NOT_READY", 409, "This lesson isn't ready yet.")
     _build_practice(db, guide)
+    guide.stage, guide.progress = "done", 100  # _build_practice leaves its own progress marker behind
     guide.error_message = None
     db.commit()
     return guide

@@ -2,8 +2,6 @@
 
 import logging
 import secrets
-import threading
-import time
 from urllib.parse import urlencode
 
 import httpx
@@ -17,7 +15,6 @@ from ..auth.deps import SESSION_COOKIE, clear_session_cookie, optional_user, set
 from ..auth.mailer import send_password_reset
 from ..auth.service import (
     authenticate,
-    create_guest,
     create_session,
     end_session,
     finish_password_reset,
@@ -99,31 +96,16 @@ async def login(
     return {"user": user_json(user)}
 
 
-# --- Guest trial -------------------------------------------------------------
-_guest_starts: dict[str, list[float]] = {}
-_guest_lock = threading.Lock()
-GUESTS_PER_IP_PER_HOUR = 5
-
-
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
-
-
+# --- Guest trial (closed) ----------------------------------------------------
 @router.post("/guest")
-async def start_guest(request: Request, response: Response, db: Session = Depends(get_db), current: User | None = Depends(optional_user)) -> dict:
-    """Starts a free trial without an account, so a visitor can upload once and see their lesson first."""
+async def start_guest(current: User | None = Depends(optional_user)) -> dict:
+    """Free trials without an account are closed: visitors create an account first.
+
+    Returns the signed-in user (including a trial guest from before the change, who can still sign up and keep their lesson).
+    """
     if current is not None:
         return {"user": user_json(current)}
-    ip, now = _client_ip(request), time.monotonic()
-    with _guest_lock:
-        recent = [t for t in _guest_starts.get(ip, []) if now - t < 3600]
-        if len(recent) >= GUESTS_PER_IP_PER_HOUR:
-            raise AppError("TOO_MANY_TRIALS", 429, "Too many free trials from this network. Create a free account to continue.")
-        _guest_starts[ip] = [*recent, now]
-    user = await run_in_threadpool(create_guest, db)
-    set_session_cookie(response, await run_in_threadpool(create_session, db, user))
-    return {"user": user_json(user)}
+    raise AppError("SIGN_UP_REQUIRED", 403, "Create a free account to get started.")
 
 
 # --- Forgot password -----------------------------------------------------------

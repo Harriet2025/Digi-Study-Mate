@@ -132,9 +132,10 @@ export default function AuthForm({ mode, next, error, reason }: { mode: Mode; ne
             maxLength={255}
           />
         </label>
-        <label className="block text-sm font-medium">
+        <div className="block text-sm font-medium">
+          {/* A div, not a <label>: a label wrapping the Show/Hide button would label the button instead of the input. */}
           <span className="flex items-center justify-between">
-            Password
+            <label htmlFor="password">Password</label>
             {!isSignup && (
               <Link href="/forgot-password" className="ml-auto mr-3 text-xs font-medium text-brand hover:underline">
                 Forgot password?
@@ -150,6 +151,7 @@ export default function AuthForm({ mode, next, error, reason }: { mode: Mode; ne
             </button>
           </span>
           <input
+            id="password"
             className={INPUT}
             type={showPassword ? "text" : "password"}
             value={password}
@@ -160,7 +162,7 @@ export default function AuthForm({ mode, next, error, reason }: { mode: Mode; ne
             maxLength={200}
           />
           {isSignup && <span className="mt-1.5 block text-xs font-normal text-subtle">At least 8 characters.</span>}
-        </label>
+        </div>
 
         {message && (
           <p role="alert" className="rounded-2xl border border-brand/30 bg-brand-soft/60 px-4 py-3 text-sm text-brand-deep">

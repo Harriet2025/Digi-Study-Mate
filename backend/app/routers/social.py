@@ -3,8 +3,25 @@
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from ..billing.service import require_premium
+from ..ask.service import transcribe
+from ..billing.service import check_allowance, record_usage, require_premium
+from ..errors import AppError
+from ..social.together import (
+    claim_topic,
+    control_listen,
+    end_listen,
+    explain_topic,
+    listen_audio,
+    listen_state,
+    release_topic,
+    share_topics,
+    start_listen,
+    topic_guide,
+)
+from ..study.teach import MAX_EXPLANATION_CHARS
+from .guides import _read_recording
 from ..db import get_db
 from ..social.service import (
     answer_battle,
@@ -88,6 +105,97 @@ def visibility(room_id: str, body: VisibilityBody, request: Request, db: Session
 def leave(room_id: str, request: Request, db: Session = Depends(get_db)) -> Response:
     leave_room(db, request.state.user, room_id)
     return Response(status_code=204)
+
+
+# --- Split topics --------------------------------------------------------------
+
+
+@router.get("/rooms/{room_id}/shares/{share_id}/topics")
+def topics(room_id: str, share_id: str, request: Request, db: Session = Depends(get_db)) -> dict:
+    """The parts of a shared lesson, who has taken each, and the explanations already given."""
+    return share_topics(db, request.state.user, room_id, share_id)
+
+
+@router.post("/rooms/{room_id}/shares/{share_id}/topics/{section_id}/claim")
+def claim(room_id: str, share_id: str, section_id: int, request: Request, db: Session = Depends(get_db)) -> dict:
+    claim_topic(db, request.state.user, room_id, share_id, section_id)
+    return share_topics(db, request.state.user, room_id, share_id)
+
+
+@router.delete("/rooms/{room_id}/shares/{share_id}/topics/{section_id}/claim")
+def release(room_id: str, share_id: str, section_id: int, request: Request, db: Session = Depends(get_db)) -> dict:
+    release_topic(db, request.state.user, room_id, share_id, section_id)
+    return share_topics(db, request.state.user, room_id, share_id)
+
+
+class ExplainBody(BaseModel):
+    explanation: str = Field(min_length=1, max_length=MAX_EXPLANATION_CHARS)
+
+
+@router.post("/rooms/{room_id}/shares/{share_id}/topics/{section_id}/explain")
+async def explain(room_id: str, share_id: str, section_id: int, request: Request, db: Session = Depends(get_db)) -> dict:
+    """Typed: JSON {explanation}. Spoken: multipart {audio}. The AI's feedback is shared with the room."""
+    user = request.state.user
+    guide, _ = topic_guide(db, user, room_id, share_id, section_id)
+    check_allowance(db, "teach_back")
+    if request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        audio = (await request.form()).get("audio")
+        data = await _read_recording(audio)
+        text = await run_in_threadpool(transcribe, data, audio.content_type, prompt=guide.title)
+        if not text.strip():
+            raise AppError("NO_SPEECH", 422, "We couldn't hear an explanation. Try recording again.")
+        mode = "spoken"
+    else:
+        try:
+            text = ExplainBody.model_validate(await request.json()).explanation
+        except ValueError as err:
+            raise AppError("INVALID_REQUEST", 400, "Send JSON with your explanation.", detail=repr(err)) from err
+        mode = "typed"
+    await run_in_threadpool(explain_topic, db, user, room_id, share_id, section_id, text, mode)
+    record_usage(db, "teach_back", share_id)
+    return share_topics(db, user, room_id, share_id)
+
+
+# --- Listen together -------------------------------------------------------------
+
+
+class ListenBody(BaseModel):
+    episodeId: str = Field(min_length=36, max_length=36)
+
+
+@router.post("/rooms/{room_id}/listen", status_code=201)
+def listen(room_id: str, body: ListenBody, request: Request, db: Session = Depends(get_db)) -> dict:
+    """Starting a listen-together session is Premium; joining one is free."""
+    require_premium(db, "Starting a listen-together session")
+    return start_listen(db, request.state.user, room_id, body.episodeId)
+
+
+@router.get("/rooms/{room_id}/listen/{session_id}")
+def listen_now(room_id: str, session_id: str, request: Request, db: Session = Depends(get_db)) -> dict:
+    """Polled every couple of seconds by each listener's player."""
+    return listen_state(db, request.state.user, room_id, session_id)
+
+
+class ControlBody(BaseModel):
+    playing: bool
+    position: float = Field(ge=0, le=6 * 3600)
+
+
+@router.put("/rooms/{room_id}/listen/{session_id}")
+def control(room_id: str, session_id: str, body: ControlBody, request: Request, db: Session = Depends(get_db)) -> dict:
+    return control_listen(db, request.state.user, room_id, session_id, playing=body.playing, position=body.position)
+
+
+@router.delete("/rooms/{room_id}/listen/{session_id}", status_code=204)
+def stop_listening(room_id: str, session_id: str, request: Request, db: Session = Depends(get_db)) -> Response:
+    end_listen(db, request.state.user, room_id, session_id)
+    return Response(status_code=204)
+
+
+@router.get("/rooms/{room_id}/listen/{session_id}/audio")
+def listen_mp3(room_id: str, session_id: str, request: Request, db: Session = Depends(get_db)) -> Response:
+    audio, _ = listen_audio(db, request.state.user, room_id, session_id)
+    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
 # --- Battles -----------------------------------------------------------------

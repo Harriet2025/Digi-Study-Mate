@@ -11,7 +11,8 @@ const PERKS = [
   "Upload 50+ photos and long notes",
   "Watch mode: your lesson as an animated video",
   "Offline downloads and the talk-to-tutor voice",
-  "Host quiz battles and unlimited marked mock exams",
+  "Host quiz battles and listen together with your class",
+  "Unlimited marked mock exams",
 ];
 
 /** Opens whenever the server says a free allowance is used up or a feature is Premium (HTTP 402). */

@@ -13,6 +13,7 @@ import {
   LogOut,
   Medal,
   Share2,
+  Split,
   Swords,
   Trophy,
   Users,
@@ -20,10 +21,15 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CountUp, DrawLine, RevealGroup, TypedHeading } from "@/components/motion/Gsap";
-import { api, ApiError, timeAgo, type GuideSummary, type LeaderboardEntry, type RoomDetail } from "@/lib/api";
+import { api, ApiError, timeAgo, type EpisodeSummary, type GuideSummary, type LeaderboardEntry, type RoomDetail } from "@/lib/api";
 import { Button, ErrorNote, LoadingBlock, Spinner } from "@/components/ui";
+import ListenTogether from "./ListenTogether";
+import SplitTopics from "./SplitTopics";
+
+/** How often the room refreshes, so a listening session someone else starts shows up. */
+const REFRESH_MS = 15_000;
 
 const BADGE_ICON: Record<LeaderboardEntry["badges"][number]["id"], LucideIcon> = {
   top: Crown,
@@ -39,6 +45,9 @@ export default function RoomView({ roomId }: { roomId: string }) {
   const [room, setRoom] = useState<RoomDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [myGuides, setMyGuides] = useState<GuideSummary[]>([]);
+  const [myEpisodes, setMyEpisodes] = useState<EpisodeSummary[]>([]);
+  const [splitShare, setSplitShare] = useState<string | null>(null);
+  const splitRef = useRef<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -54,9 +63,23 @@ export default function RoomView({ roomId }: { roomId: string }) {
     load();
     api
       .library()
-      .then((lib) => setMyGuides(lib.documents.flatMap((d) => d.guides.filter((g) => g.status === "ready"))))
+      .then((lib) => {
+        setMyGuides(lib.documents.flatMap((d) => d.guides.filter((g) => g.status === "ready")));
+        setMyEpisodes(lib.documents.flatMap((d) => d.episodes.filter((e) => e.status === "ready")));
+      })
       .catch(() => undefined);
   }, [load]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, [load]);
+
+  useEffect(() => {
+    if (splitShare) splitRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [splitShare]);
 
   if (error && !room) return <ErrorNote onRetry={load}>{error}</ErrorNote>;
   if (!room) return <LoadingBlock label="Opening the room…" />;
@@ -86,7 +109,8 @@ export default function RoomView({ roomId }: { roomId: string }) {
 
   const sharedIds = new Set(room.shares.filter((s) => s.isMine && s.guideId).map((s) => s.guideId));
   const shareable = myGuides.filter((g) => !sharedIds.has(g.guideId));
-  const top3 = room.leaderboard.slice(0, 3);
+  const top3 = room.leaderboard.filter((p) => p.rank <= 3);
+  const hiddenRanks = room.rankedCount - room.leaderboard.length;
 
   return (
     <div className="space-y-10">
@@ -162,8 +186,8 @@ export default function RoomView({ roomId }: { roomId: string }) {
               )}
             </ol>
             <RevealGroup as="ul" className="divide-y divide-line">
-              {room.leaderboard.map((p) => (
-                <li data-reveal key={p.userId} className="flex items-center gap-3 py-3">
+              {room.leaderboard.map((p, i) => (
+                <li data-reveal key={p.userId} className={`flex items-center gap-3 py-3 ${i > 0 && p.rank > (room.leaderboard[i - 1]?.rank ?? 0) + 1 ? "border-t-2 border-dashed" : ""}`}>
                   <span className="w-6 text-center font-display font-bold text-subtle">{p.rank}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{p.name}</span>
@@ -189,10 +213,21 @@ export default function RoomView({ roomId }: { roomId: string }) {
             </RevealGroup>
           </div>
         )}
+        {!room.fullRanking && hiddenRanks > 0 && (
+          <p className="border-t border-line bg-brand-soft/40 px-6 py-3 text-sm sm:px-8">
+            You see the top three and your own place. The full class ranking of all {room.rankedCount} members is part of{" "}
+            <Link href="/premium" className="font-medium text-brand-deep underline-offset-2 hover:underline">
+              Premium
+            </Link>
+            .
+          </p>
+        )}
         <p className="border-t border-line px-6 py-3 text-xs text-subtle sm:px-8">
-          Points this week: flashcards 1 · quiz 5 · tutor question 1 · defence answer 3 · mock exam 10 · battle 5 (+20 for a win). Resets every Monday.
+          Points this week: flashcards 1 · quiz 5 · tutor question 1 · defence answer 3 · mock exam 10 · battle 5 (+20 for a win) · daily drill 5 · explaining a topic 3. Resets every Monday.
         </p>
       </section>
+
+      <ListenTogether roomId={roomId} session={room.listening} episodes={myEpisodes} canStart={room.fullRanking} onChange={load} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Shared study spaces */}
@@ -209,11 +244,21 @@ export default function RoomView({ roomId }: { roomId: string }) {
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand" aria-hidden="true">
                     <BookOpenText className="size-4" />
                   </span>
-                  <span className="min-w-0 flex-1">
+                  <span className="flex min-w-0 flex-1 flex-col items-start">
                     <span className="line-clamp-1 font-medium">{s.title}</span>
                     <span className="text-xs text-subtle">
                       {s.isMine ? "Shared by you" : `From ${s.sharedBy}`} · {s.saveCount} saved · {timeAgo(s.createdAt)}
                     </span>
+                    {s.topics.total > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSplitShare(splitShare === s.shareId ? null : s.shareId)}
+                        aria-expanded={splitShare === s.shareId}
+                        className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-brand-deep underline-offset-2 hover:underline"
+                      >
+                        <Split className="size-3.5" aria-hidden="true" /> Split topics · {s.topics.explained}/{s.topics.total} explained
+                      </button>
+                    )}
                   </span>
                   {!s.isMine &&
                     (s.saved ? (
@@ -312,6 +357,12 @@ export default function RoomView({ roomId }: { roomId: string }) {
           )}
         </section>
       </div>
+
+      {splitShare && room.shares.some((s) => s.shareId === splitShare) && (
+        <div ref={splitRef} className="scroll-mt-24">
+          <SplitTopics roomId={roomId} shareId={splitShare} onClose={() => setSplitShare(null)} onChange={load} />
+        </div>
+      )}
 
       {/* Members */}
       <section>

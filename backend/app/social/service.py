@@ -8,7 +8,7 @@ import secrets
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ..auth.scoping import acting_as
@@ -24,6 +24,7 @@ from ..models import (
     QuizQuestion,
     RoomMember,
     RoomShare,
+    RoomTopic,
     StudyEvent,
     StudyGuide,
     StudyRoom,
@@ -105,6 +106,10 @@ def leave_room(db: Session, user: User, room_id: str) -> None:
             db.delete(room)  # the owner leaving closes the room
         else:
             db.delete(member)
+            # Parts of shared lessons they took but never explained go back to the room.
+            db.execute(
+                delete(RoomTopic).where(RoomTopic.room_id == room.id, RoomTopic.user_id == user.id, RoomTopic.explained_at.is_(None))
+            )
         db.commit()
 
 
@@ -212,11 +217,25 @@ def _battle_wins_this_week(db: Session, member_ids: list[str], week_start: datet
     return wins
 
 
+def ranking_for(board: list[dict], user_id: str, full: bool) -> list[dict]:
+    """Premium members see the whole ranking; everyone else sees the top three and their own place."""
+    if full:
+        return board
+    return [b for b in board if b["rank"] <= 3 or b["userId"] == user_id]
+
+
 def room_detail(db: Session, user: User, room_id: str) -> dict:
+    from ..billing.service import user_is_premium
+    from .together import live_session, session_summary, topic_counts
+
+    full_ranking = user_is_premium(user)
     with acting_as(None):
         room, me = _membership(db, room_id, user.id)
         users = {u.id: u for u in db.scalars(select(User).where(User.id.in_([m.user_id for m in room.members])))}
         battles = db.scalars(select(Battle).where(Battle.room_id == room.id).order_by(Battle.created_at.desc()).limit(10)).all()
+        board = leaderboard(db, room)
+        topics = topic_counts(db, room.shares)
+        listening = live_session(db, room.id)
         return {
             "roomId": room.id,
             "name": room.name,
@@ -239,10 +258,14 @@ def room_detail(db: Session, user: User, room_id: str) -> dict:
                     "saved": user.id in (s.saved_by or []),
                     "saveCount": len(s.saved_by or []),
                     "createdAt": s.created_at.isoformat() if s.created_at else None,
+                    "topics": topics.get(s.id, {"total": 0, "claimed": 0, "explained": 0}),
                 }
                 for s in room.shares
             ],
-            "leaderboard": leaderboard(db, room),
+            "leaderboard": ranking_for(board, user.id, full_ranking),
+            "fullRanking": full_ranking,
+            "rankedCount": len(board),
+            "listening": session_summary(db, listening, user.id) if listening else None,
             "battles": [battle_summary(b) for b in battles],
         }
 

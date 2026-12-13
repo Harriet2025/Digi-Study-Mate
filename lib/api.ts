@@ -602,9 +602,55 @@ export interface RoomDetail {
   isOwner: boolean;
   onLeaderboard: boolean;
   members: { userId: string; name: string; isOwner: boolean; isMe: boolean }[];
-  shares: { shareId: string; title: string; sharedBy: string; isMine: boolean; guideId: string | null; saved: boolean; saveCount: number; createdAt: string | null }[];
+  shares: {
+    shareId: string;
+    title: string;
+    sharedBy: string;
+    isMine: boolean;
+    guideId: string | null;
+    saved: boolean;
+    saveCount: number;
+    createdAt: string | null;
+    topics: { total: number; claimed: number; explained: number };
+  }[];
+  /** Premium members get the whole ranking; others get the top three and their own place. */
   leaderboard: LeaderboardEntry[];
+  fullRanking: boolean;
+  rankedCount: number;
+  listening: ListenSession | null;
   battles: BattleSummary[];
+}
+
+/** Split topics: one member explains a part of a shared lesson for the room. */
+export interface RoomTopicClaim extends Partial<Omit<TeachBackResult, "id" | "guideId" | "sectionId" | "topic" | "createdAt">> {
+  userId: string;
+  name: string;
+  isMe: boolean;
+  explained: boolean;
+  explainedAt?: string;
+}
+
+export interface ShareTopics {
+  shareId: string;
+  title: string;
+  isOwner: boolean;
+  maxClaims: number;
+  myClaims: number;
+  topics: { sectionId: number; position: number; title: string; claim: RoomTopicClaim | null }[];
+}
+
+export interface ListenSession {
+  sessionId: string;
+  title: string;
+  hostName: string;
+  isHost: boolean;
+  playing: boolean;
+  /** Seconds into the lesson right now. */
+  position: number;
+  durationSec: number;
+  ended: boolean;
+  listeners: string[];
+  audioUrl: string;
 }
 
 export interface BattleState extends BattleSummary {
@@ -803,6 +849,21 @@ export const api = {
   setOnLeaderboard: (roomId: string, onLeaderboard: boolean) =>
     request<RoomDetail>(`/api/rooms/${roomId}/leaderboard`, json("PUT", { onLeaderboard })),
   leaveRoom: (roomId: string) => request<void>(`/api/rooms/${roomId}/membership`, { method: "DELETE" }),
+  shareTopics: (roomId: string, shareId: string) => request<ShareTopics>(`/api/rooms/${roomId}/shares/${shareId}/topics`),
+  claimTopic: (roomId: string, shareId: string, sectionId: number) =>
+    request<ShareTopics>(`/api/rooms/${roomId}/shares/${shareId}/topics/${sectionId}/claim`, { method: "POST" }),
+  releaseTopic: (roomId: string, shareId: string, sectionId: number) =>
+    request<ShareTopics>(`/api/rooms/${roomId}/shares/${shareId}/topics/${sectionId}/claim`, { method: "DELETE" }),
+  explainTopic: (roomId: string, shareId: string, sectionId: number, answer: string | Blob) =>
+    request<ShareTopics>(
+      `/api/rooms/${roomId}/shares/${shareId}/topics/${sectionId}/explain`,
+      typeof answer === "string" ? json("POST", { explanation: answer }) : { method: "POST", body: recordingForm(answer) },
+    ),
+  startListening: (roomId: string, episodeId: string) => request<ListenSession>(`/api/rooms/${roomId}/listen`, json("POST", { episodeId })),
+  listening: (roomId: string, sessionId: string) => request<ListenSession>(`/api/rooms/${roomId}/listen/${sessionId}`),
+  controlListening: (roomId: string, sessionId: string, playing: boolean, position: number) =>
+    request<ListenSession>(`/api/rooms/${roomId}/listen/${sessionId}`, json("PUT", { playing, position })),
+  endListening: (roomId: string, sessionId: string) => request<void>(`/api/rooms/${roomId}/listen/${sessionId}`, { method: "DELETE" }),
 
   battles: () => request<BattleSummary[]>("/api/battles"),
   createBattle: (body: { guideId: string; roomId?: string; secondsPerQuestion?: number }) => request<BattleSummary>("/api/battles", json("POST", body)),

@@ -759,3 +759,43 @@ class BattlePlayer(TimestampMixin, Base):
     answers: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
     battle: Mapped[Battle] = relationship(back_populates="players")
+
+
+class RoomTopic(TimestampMixin, Base):
+    """Split topics: one member claims a part of a lesson shared with the room and explains it for everyone."""
+
+    __tablename__ = "room_topics"
+    __table_args__ = (UniqueConstraint("share_id", "section_id", name="uq_room_topic"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    room_id: Mapped[str] = mapped_column(ForeignKey("study_rooms.id", ondelete="CASCADE"), nullable=False, index=True)
+    share_id: Mapped[str] = mapped_column(ForeignKey("room_shares.id", ondelete="CASCADE"), nullable=False, index=True)
+    section_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    #: Filled once the member has explained it.
+    input_mode: Mapped[str | None] = mapped_column(Enum("typed", "spoken", name="room_topic_input"))
+    explanation: Mapped[str | None] = mapped_column(Text)
+    score: Mapped[int | None] = mapped_column(SmallInteger)
+    #: The AI's feedback, as in TeachBack.result.
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    explained_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class ListenSession(TimestampMixin, Base):
+    """Listen together: a host plays one of their audio lessons and everyone in the room hears the same moment."""
+
+    __tablename__ = "listen_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    room_id: Mapped[str] = mapped_column(ForeignKey("study_rooms.id", ondelete="CASCADE"), nullable=False, index=True)
+    host_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    episode_id: Mapped[str] = mapped_column(ForeignKey("episodes.id", ondelete="CASCADE"), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    duration_sec: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    playing: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: Where playback was at `state_at` (UTC); while playing, the live position moves on from there.
+    position_sec: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    state_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    ended: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    #: {user_id: last time (UTC ISO) their player checked in}
+    listeners: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)

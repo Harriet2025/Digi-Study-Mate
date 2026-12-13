@@ -83,7 +83,8 @@ def teach_back_json(t: TeachBack) -> dict:
     }
 
 
-def evaluate_teach_back(db: Session, guide: StudyGuide, section_id: int | None, explanation: str, input_mode: str) -> dict:
+def assess_explanation(guide: StudyGuide, section_id: int | None, explanation: str, input_mode: str) -> tuple[str, str, int, dict]:
+    """The AI's feedback on an explanation: (cleaned explanation, topic, score 0-100, feedback). Saves nothing."""
     explanation = explanation.strip()[:MAX_EXPLANATION_CHARS]
     if len(explanation.split()) < MIN_EXPLANATION_WORDS:
         raise AppError("EMPTY_INPUT", 422, "Explain a little more, at least a sentence or two, so there's something to check.")
@@ -105,9 +106,13 @@ def evaluate_teach_back(db: Session, guide: StudyGuide, section_id: int | None, 
     result = groq_json(TEACH_BACK_SYSTEM_PROMPT, user, _TeachResult, name="teach_back", max_tokens=5_000, effort="low")
     data = result.model_dump()
     score = max(0, min(100, int(data.pop("score"))))
+    return explanation, topic[:300], score, data
 
+
+def evaluate_teach_back(db: Session, guide: StudyGuide, section_id: int | None, explanation: str, input_mode: str) -> dict:
+    explanation, topic, score, data = assess_explanation(guide, section_id, explanation, input_mode)
     attempt = TeachBack(
-        guide_id=guide.id, section_id=section_id, topic=topic[:300], input_mode=input_mode, explanation=explanation, score=score, result=data
+        guide_id=guide.id, section_id=section_id, topic=topic, input_mode=input_mode, explanation=explanation, score=score, result=data
     )
     db.add_all([attempt, StudyEvent(kind="teach", ref_id=guide.id, amount=1)])
     db.commit()

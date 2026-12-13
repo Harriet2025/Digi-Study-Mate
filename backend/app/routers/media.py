@@ -7,16 +7,16 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..errors import AppError
-from ..models import Episode, Project
+from ..models import Episode, Project, StudyGuide
 
 router = APIRouter(tags=["media"])
 
-_OWNERS = {"episodes": Episode, "projects": Project}
+_OWNERS = {"episodes": Episode, "projects": Project, "watch": StudyGuide}
 
 
 @router.get("/media/{path:path}")
 def media(path: str, db: Session = Depends(get_db)) -> FileResponse:
-    """/media/episodes/<id>/0000-alex.mp3 or /media/projects/<id>/…"""
+    """/media/episodes/<id>/0000-alex.mp3, /media/projects/<id>/… or /media/watch/<guide id>/000.mp3"""
     kind, _, rest = path.partition("/")
     owner_id = rest.split("/", 1)[0]
     model = _OWNERS.get(kind)

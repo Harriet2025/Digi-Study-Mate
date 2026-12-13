@@ -183,6 +183,32 @@ export interface Drill {
   questions: DrillQuestion[];
 }
 
+export type WatchTemplate = "title" | "points" | "process" | "cycle" | "compare" | "timeline" | "definition" | "equation" | "analogy" | "slide";
+
+export interface WatchScene {
+  template: WatchTemplate;
+  heading: string;
+  intro: string;
+  items: { label: string; detail: string; group: string; say: string }[];
+  /** For "slide": the page of the student's notes to show. */
+  page: number | null;
+  narration: string;
+  audio: string;
+  duration: number;
+  /** Seconds into the audio when each item appears. */
+  cues: number[];
+}
+
+export interface WatchData {
+  guideId: string;
+  documentId: string;
+  status: "none" | "queued" | "processing" | "ready" | "failed";
+  progress: number;
+  stageLabel: string | null;
+  error: string | null;
+  scenes: WatchScene[];
+}
+
 export interface TeachBackResult {
   id: string;
   guideId: string;
@@ -198,6 +224,24 @@ export interface TeachBackResult {
   betterExplanation: string;
   followUp: string;
   createdAt: string | null;
+}
+
+export interface PlanTask {
+  key: string;
+  examId: string;
+  course: string;
+  kind: "learn" | "quiz" | "teach" | "flashcards" | "mock" | "summary" | "drill" | "exam" | "setup";
+  title: string;
+  detail: string;
+  href: string;
+  minutes: number;
+  done: boolean;
+}
+
+export interface StudyPlan {
+  today: string;
+  exams: { id: string; course: string; examDate: string; daysLeft: number; guides: { guideId: string; title: string }[] }[];
+  days: { date: string; tasks: PlanTask[] }[];
 }
 
 export type PassId = "week" | "month" | "exam";
@@ -700,7 +744,16 @@ export const api = {
         ? json("POST", { sectionId, explanation: answer })
         : { method: "POST", body: recordingForm(answer, sectionId) },
     ),
+  watch: (guideId: string) => request<WatchData>(`/api/guides/${guideId}/watch`),
+  makeWatch: (guideId: string, remake = false) => request<WatchData>(`/api/guides/${guideId}/watch`, json("POST", { remake })),
   teachBacks: (guideId: string) => request<TeachBackResult[]>(`/api/guides/${guideId}/teach-back`),
+
+  plan: () => request<StudyPlan>("/api/plan"),
+  addExam: (body: { course: string; examDate: string; guideIds: string[] }) => request<StudyPlan>("/api/plan/exams", json("POST", body)),
+  editExam: (id: string, body: { course: string; examDate: string; guideIds: string[] }) =>
+    request<StudyPlan>(`/api/plan/exams/${id}`, json("PUT", body)),
+  removeExam: (id: string) => request<void>(`/api/plan/exams/${id}`, { method: "DELETE" }),
+  tickTask: (key: string, done: boolean) => request<{ key: string; done: boolean }>("/api/plan/tasks", json("POST", { key, done })),
 
   billing: () => request<BillingStatus>("/api/billing"),
   /** Starts paying for a pass; send the student to authorizationUrl (Paystack: mobile money or card). */

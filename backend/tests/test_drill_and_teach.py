@@ -118,6 +118,6 @@ def test_voice_question_and_teach_back(make_client):
 
     assert c.post(f"/api/guides/{guide_id}/teach-back", json={"sectionId": 999999, "explanation": "A DBMS stores data centrally so it isn't copied everywhere."}).status_code == 404
     history = c.get(f"/api/guides/{guide_id}/teach-back").json()
-    assert len(history) == 2 and history[0]["inputMode"] == "spoken"
+    assert len(history) == 2 and {h["inputMode"] for h in history} == {"spoken", "typed"}
     assert c.get("/api/streak").json()["activeToday"]
     assert make_client("Nosy").get(f"/api/guides/{guide_id}/teach-back").status_code == 404

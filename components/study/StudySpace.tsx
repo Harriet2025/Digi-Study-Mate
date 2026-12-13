@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpenText, FileText, Headphones, Swords, Layers, MessageCircleQuestion, PlayCircle, Sparkles, Trophy } from "lucide-react";
+import { BookOpenText, Clapperboard, FileText, Headphones, Swords, Layers, MessageCircleQuestion, PlayCircle, Sparkles, Trophy } from "lucide-react";
 import { useCurrentUser } from "@/components/auth/useCurrentUser";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,9 +14,11 @@ import ListenTab from "./ListenTab";
 import QuizTab from "./QuizTab";
 import ResourcesTab from "./ResourcesTab";
 import SummaryTab from "./SummaryTab";
+import WatchTab from "./WatchTab";
 
 const TABS = [
   { key: "learn", label: "Learn", icon: BookOpenText },
+  { key: "watch", label: "Watch", icon: Clapperboard },
   { key: "ask", label: "Ask", icon: MessageCircleQuestion },
   { key: "flashcards", label: "Flashcards", icon: Layers },
   { key: "quiz", label: "Quiz", icon: Trophy },
@@ -122,6 +124,7 @@ export default function StudySpace({ guideId, initialTab }: { guideId: string; i
           </div>
         )}
         {tab === "learn" && <LearnTab guide={guide} onFinish={() => switchTab("quiz")} onAsk={() => switchTab("ask")} />}
+        {tab === "watch" && <WatchTab guide={guide} />}
         {tab === "ask" && (
           <AskTab guide={guide} onAnswered={(q, a) => setGuide((g) => (g ? { ...g, messages: [...g.messages, q, a] } : g))} />
         )}

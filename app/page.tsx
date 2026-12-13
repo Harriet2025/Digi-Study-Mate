@@ -337,6 +337,7 @@ const TIERS: { name: string; price: string; note: string; items: string[]; cta: 
     note: "a week · GH₵30 a month · GH₵40 for exam season",
     items: [
       "Unlimited lessons with natural, human-like voices",
+      "Watch mode: every lesson as an animated video",
       "Upload 50+ photos and long notes at once",
       "Unlimited teach-backs and marked mock exams",
       "Host quiz battles for your class",

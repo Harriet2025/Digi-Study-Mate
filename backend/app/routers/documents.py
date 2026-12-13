@@ -1,6 +1,7 @@
 import shutil
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Response, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from ..db import get_db
 from ..errors import AppError
 from ..ingestion.images import MAX_IMAGE_BYTES
 from ..ingestion.service import ingest_document
+from ..ingestion.pages import page_picture
 from ..ingestion.uploads import add_file, add_photos, finish_upload, photo_dir, read_pending_photos, retry_upload, start_upload
 from ..ingestion.validate import MAX_FILE_BYTES, validate_upload
 from ..models import Document, Episode, StudyEvent
@@ -134,3 +136,13 @@ def delete_document(document_id: str, db: Session = Depends(get_db)) -> Response
         shutil.rmtree(episode_dir(e.id), ignore_errors=True)
     shutil.rmtree(photo_dir(document_id), ignore_errors=True)
     return Response(status_code=204)
+
+
+@router.get("/documents/{document_id}/pages/{page}")
+def page_picture_file(document_id: str, page: int, db: Session = Depends(get_db)) -> FileResponse:
+    """A picture of one page of the student's notes (photos, and PDF pages), for Watch mode."""
+    document = db.get(Document, document_id)
+    picture = page_picture(document, page) if document is not None and page >= 1 else None
+    if picture is None:
+        raise AppError("NOT_FOUND", 404, "There's no picture of that page.")
+    return FileResponse(picture, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})

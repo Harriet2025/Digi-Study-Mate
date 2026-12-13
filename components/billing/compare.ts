@@ -5,6 +5,7 @@ export type Cell = string | boolean;
 export const COMPARISON: { feature: string; free: Cell; premium: Cell }[] = [
   { feature: "New lessons each month", free: "3", premium: "Unlimited" },
   { feature: "Voices in your audio lessons", free: "Standard voice", premium: "Natural, human-like voices" },
+  { feature: "Watch mode: your lesson as an animated video, with your own slides", free: false, premium: true },
   { feature: "Upload at once", free: "3 files, 10 photos, 60 pages", premium: "30 files, 150 photos, 1,500 pages" },
   { feature: "Flashcards and the daily drill with your streak", free: true, premium: true },
   { feature: "Ask your tutor by typing or by voice", free: true, premium: true },
@@ -18,4 +19,4 @@ export const COMPARISON: { feature: string; free: Cell; premium: Cell }[] = [
 ];
 
 /** Premium features being built now, shown as "coming soon". */
-export const COMING_SOON = ["Watch mode: animated video lessons", "Lecture recorder", "Listen together in rooms", "Class ranking"];
+export const COMING_SOON = ["Download Watch mode lessons as a video", "Lecture recorder", "Listen together in rooms", "Class ranking"];

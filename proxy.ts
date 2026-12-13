@@ -30,6 +30,7 @@ export const config = {
     "/rooms/:path*",
     "/battle/:path*",
     "/drill",
+    "/plan",
     "/premium/:path*",
   ],
 };

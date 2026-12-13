@@ -10,12 +10,13 @@ study_events: one row per study action (listening time, card review, defense ans
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     Enum,
     Float,
@@ -398,6 +399,13 @@ class StudyGuide(OwnedMixin, TimestampMixin, Base):
     ai_model: Mapped[str] = mapped_column(String(100), nullable=False)
     #: The one-page revision sheet, made on first request and kept.
     summary: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    #: Watch mode (animated, narrated scenes), made on request: none → queued → processing → ready | failed.
+    watch_status: Mapped[str | None] = mapped_column(String(20))
+    watch_progress: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    watch_stage: Mapped[str | None] = mapped_column(String(40))
+    watch_error: Mapped[str | None] = mapped_column(String(300))
+    #: {"scenes": [{template, heading, intro, items, page, audio, duration, cues}]}
+    watch: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     sections: Mapped[list["GuideSection"]] = relationship(
         back_populates="guide", cascade="all, delete-orphan", passive_deletes=True, order_by="GuideSection.position"
@@ -520,6 +528,29 @@ class TeachBack(OwnedMixin, TimestampMixin, Base):
     score: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     #: {"verdict", "gotRight", "missed", "misconceptions", "betterExplanation", "followUp"}
     result: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+
+class ExamDate(OwnedMixin, TimestampMixin, Base):
+    """An exam the student is preparing for; the countdown planner turns it into a day-by-day plan."""
+
+    __tablename__ = "exam_dates"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    course: Mapped[str] = mapped_column(String(200), nullable=False)
+    exam_date: Mapped[date] = mapped_column(Date, nullable=False)
+    #: The study spaces for this course, in the order to revise them.
+    guide_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+
+
+class PlanTaskDone(OwnedMixin, Base):
+    """A planner task the student ticked off."""
+
+    __tablename__ = "plan_tasks_done"
+    __table_args__ = (UniqueConstraint("user_id", "task_key", name="uq_plan_task_done"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.now)
 
 
 # ---------------------------------------------------------------------------

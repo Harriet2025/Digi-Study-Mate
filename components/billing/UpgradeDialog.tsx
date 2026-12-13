@@ -9,6 +9,7 @@ import { api, formatMoney, UPGRADE_EVENT } from "@/lib/api";
 const PERKS = [
   "Unlimited lessons, with natural, human-like voices",
   "Upload 50+ photos and long notes",
+  "Watch mode: your lesson as an animated video",
   "Offline downloads and the talk-to-tutor voice",
   "Host quiz battles and unlimited marked mock exams",
 ];

@@ -4,6 +4,7 @@ learning resources and a tutor chat grounded in the student's own material."""
 import logging
 import math
 import re
+import shutil
 from collections import Counter
 from typing import Literal
 from urllib.parse import quote_plus
@@ -547,6 +548,7 @@ def delete_guide(db: Session, guide_id: str) -> None:
         episode.guide_id = None  # keep any audio lesson, just unlink it
     db.delete(guide)
     db.commit()
+    shutil.rmtree(get_settings().media_dir / "watch" / guide_id, ignore_errors=True)
 
 
 def fail_interrupted_guides(db: Session) -> int:

@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..ask.service import MAX_AUDIO_BYTES, transcribe
 from ..auth.deps import guest_limit
-from ..billing.service import check_allowance, record_usage
+from ..billing.service import check_allowance, record_usage, require_premium
 from ..auth.scoping import as_current_user
 from ..config import get_settings
 from ..db import get_db
@@ -17,6 +17,7 @@ from ..errors import AppError
 from ..exams.summary import mark_summary_started, render_summary_pdf, run_summary_job, summary_status
 from ..flashcards.service import card_json, deck_stats, list_cards
 from ..models import ChatMessage, StudyGuide
+from ..watch.service import queue_watch, run_watch_job, watch_json
 from ..study.teach import MAX_EXPLANATION_CHARS, evaluate_teach_back, list_teach_backs
 from ..guides.service import (
     chat,
@@ -213,3 +214,26 @@ def teach_backs(guide_id: str, db: Session = Depends(get_db)) -> list[dict]:
     """Earlier explanations for this lesson, newest first, with their feedback."""
     get_guide(db, guide_id)
     return list_teach_backs(db, guide_id)
+
+
+# --- Watch mode -----------------------------------------------------------------------------------
+
+
+class WatchBody(BaseModel):
+    remake: bool = False
+
+
+@router.post("/{guide_id}/watch", status_code=202)
+def make_watch(guide_id: str, background: BackgroundTasks, body: WatchBody | None = None, db: Session = Depends(get_db)) -> dict:
+    """Starts making the animated, narrated version of the lesson (Premium). Poll GET …/watch for progress."""
+    guide = get_guide(db, guide_id)
+    require_premium(db, "Watch mode")
+    if queue_watch(db, guide, remake=bool(body and body.remake)):
+        background.add_task(as_current_user(run_watch_job), guide.id)
+    return watch_json(guide)
+
+
+@router.get("/{guide_id}/watch")
+def watch(guide_id: str, db: Session = Depends(get_db)) -> dict:
+    """Watch mode's status and, once ready, its scenes (each with narration audio and when each item appears)."""
+    return watch_json(get_guide(db, guide_id))

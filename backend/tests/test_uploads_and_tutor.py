@@ -85,7 +85,7 @@ def test_fifty_photos_are_read_in_the_background(client):
     doc = client.get(f"/api/documents/{doc_id}").json()
     assert doc["status"] == "ready" and doc["pageCount"] == 50 and doc["sourceType"] == "images"
     assert sorted(pages_read) == list(range(1, 51))
-    assert not photo_dir(doc_id).exists()  # photos are removed once read
+    assert len(list(photo_dir(doc_id).glob("*.jpg"))) == 50  # kept for Watch mode; deleted with the notes
 
 
 def test_photo_reading_carries_on_after_a_failure(client, monkeypatch):

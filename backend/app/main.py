@@ -16,12 +16,13 @@ from .config import get_settings
 from .db import get_engine
 from .episodes.service import fail_interrupted_jobs
 from .guides.service import fail_interrupted_guides
+from .watch.service import fail_interrupted_watch
 from .ingestion.uploads import resume_unfinished
 from .projects.service import fail_interrupted_projects
 from .exams.service import fail_interrupted_exams
 from .schema import ensure_schema
 from .errors import AppError
-from .routers import ask, auth, billing, defense, documents, drill, episodes, exams, flashcards, guides, media, projects, social, study
+from .routers import ask, auth, billing, defense, documents, drill, episodes, exams, flashcards, guides, media, plan, projects, social, study
 
 logger = logging.getLogger("study_mate")
 
@@ -38,7 +39,7 @@ async def lifespan(_: FastAPI):
         from sqlalchemy.orm import Session
 
         with Session(get_engine()) as db:
-            failed = fail_interrupted_jobs(db) + fail_interrupted_guides(db) + fail_interrupted_projects(db) + fail_interrupted_exams(db)
+            failed = fail_interrupted_jobs(db) + fail_interrupted_guides(db) + fail_interrupted_watch(db) + fail_interrupted_projects(db) + fail_interrupted_exams(db)
             if failed:
                 logger.warning("Marked %d interrupted lesson(s) as failed", failed)
             resumed = resume_unfinished(db)
@@ -69,7 +70,7 @@ app.include_router(billing.webhook_router)
 # one study space (documents, guides, flashcards, media) until they sign up; everything else needs a full account.
 for module in (documents, guides, flashcards, media):
     app.include_router(module.router, dependencies=[Depends(require_user)])
-for module in (study, drill, billing, episodes, projects, ask, defense, exams, social):
+for module in (study, drill, plan, billing, episodes, projects, ask, defense, exams, social):
     app.include_router(module.router, dependencies=[Depends(require_user), Depends(members_only)])
 
 

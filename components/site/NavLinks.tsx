@@ -1,12 +1,13 @@
 "use client";
 
-import { BadgeCheck, ClipboardCheck, Users, Layers, Library, ListChecks, type LucideIcon, PlayCircle, Presentation, Sparkles, TrendingUp } from "lucide-react";
+import { BadgeCheck, CalendarDays, ClipboardCheck, Users, Layers, Library, ListChecks, type LucideIcon, PlayCircle, Presentation, Sparkles, TrendingUp } from "lucide-react";
 import { useCurrentUser } from "@/components/auth/useCurrentUser";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 export const APP_NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/library", label: "Library", icon: Library },
+  { href: "/plan", label: "Plan", icon: CalendarDays },
   { href: "/exams", label: "Exams", icon: ClipboardCheck },
   { href: "/projects", label: "Presentations", icon: Presentation },
   { href: "/rooms", label: "Rooms", icon: Users },
@@ -50,7 +51,7 @@ export default function NavLinks() {
             }`}
           >
             <item.icon className="size-4" aria-hidden="true" />
-            {/* Seven app sections: icons only on smaller laptops, labels from 1280px */}
+            {/* Many app sections: icons only on smaller laptops, labels from 1280px */}
             <span className={items.length > 5 ? "sr-only xl:not-sr-only" : ""}>{item.label}</span>
           </Link>
         );

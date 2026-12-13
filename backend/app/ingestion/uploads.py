@@ -129,7 +129,14 @@ def add_file(db: Session, document_id: str, upload: ValidatedUpload) -> Document
                 page_end=c.page_end + offset,
             )
         )
-    parts.append({"filename": upload.filename, "kind": upload.source_type, "pageStart": offset + 1, "pageEnd": offset + extracted.page_count})
+    part = {"filename": upload.filename, "kind": upload.source_type, "pageStart": offset + 1, "pageEnd": offset + extracted.page_count}
+    if upload.source_type == "pdf":
+        # Kept so Watch mode can show the student's own pages (see ingestion/pages.py).
+        stored = f"files/{len(parts):02d}.pdf"
+        (photo_dir(document.id) / "files").mkdir(parents=True, exist_ok=True)
+        (photo_dir(document.id) / stored).write_bytes(upload.data)
+        part["stored"] = stored
+    parts.append(part)
     document.parts = parts
     document.page_count += extracted.page_count
     document.chunk_count += len(chunks)
@@ -315,7 +322,7 @@ def _complete(db: Session, document: Document) -> None:
     document.chunk_count = len(ordered)
     document.status, document.progress, document.error_message = "ready", 100, None
     db.commit()
-    shutil.rmtree(photo_dir(document.id), ignore_errors=True)
+    # The photos stay: Watch mode shows them as the student's own slides. They're deleted with the notes.
 
 
 # --- Housekeeping ----------------------------------------------------------------------------------------

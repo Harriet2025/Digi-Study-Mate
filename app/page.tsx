@@ -24,6 +24,26 @@ import { FEATURES } from "@/components/home/features";
 import StepsShowcase from "@/components/home/StepsShowcase";
 import Typewriter from "@/components/home/Typewriter";
 import YouTubeLogo from "@/components/brand/YouTubeLogo";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
+
+export const metadata = { alternates: { canonical: "/" } };
+
+/** Tells search engines what Study Mate is, so searching its name finds this site. */
+const STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "WebSite", name: SITE_NAME, alternateName: ["StudyMate", "Study Mate app"], url: SITE_URL },
+    {
+      "@type": "WebApplication",
+      name: SITE_NAME,
+      url: SITE_URL,
+      description: SITE_DESCRIPTION,
+      applicationCategory: "EducationalApplication",
+      operatingSystem: "Any (works in the browser and installs on phones)",
+      offers: { "@type": "Offer", price: "0", priceCurrency: "GHS" },
+    },
+  ],
+};
 
 // ---------------------------------------------------------------------------
 // Building blocks
@@ -414,6 +434,7 @@ function FinalCTA() {
 export default function Home() {
   return (
     <main>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA).replace(/</g, "\\u003c") }} />
       <Hero />
       <Grounded />
       <Features />

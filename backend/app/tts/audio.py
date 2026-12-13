@@ -48,7 +48,10 @@ def episode_dir(episode_id: str) -> Path:
 
 
 def render_episode_audio(
-    episode_id: str, script: list[ScriptLine], on_progress: Callable[[int, int], None] | None = None
+    episode_id: str,
+    script: list[ScriptLine],
+    on_progress: Callable[[int, int], None] | None = None,
+    model_id: str | None = None,
 ) -> list[RenderedSegment]:
     """Synthesizes every piece (a few in parallel), saves MP3s, and lays them out on one timeline.
     `on_progress(done, total)` is called from this thread as pieces finish.
@@ -60,7 +63,7 @@ def render_episode_audio(
     def render(index: int, piece: _Piece) -> tuple[str, float]:
         audio = with_retry(
             lambda: elevenlabs.synthesize(
-                piece.text, piece.line.speaker, previous_text=piece.previous_text, next_text=piece.next_text
+                piece.text, piece.line.speaker, previous_text=piece.previous_text, next_text=piece.next_text, model_id=model_id
             )
         )
         name = f"{index:04d}-{piece.line.speaker.lower()}.mp3"

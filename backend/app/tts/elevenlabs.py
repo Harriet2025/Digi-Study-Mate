@@ -22,8 +22,10 @@ VOICE_SETTINGS = {
 PROVIDER_NAME = "elevenlabs"
 
 
-def synthesize(text: str, speaker: str, *, previous_text: str | None = None, next_text: str | None = None) -> bytes:
-    """Returns MP3 bytes for `text` in the speaker's voice."""
+def synthesize(
+    text: str, speaker: str, *, previous_text: str | None = None, next_text: str | None = None, model_id: str | None = None
+) -> bytes:
+    """Returns MP3 bytes for `text` in the speaker's voice (natural voices unless another `model_id` is given)."""
     settings = get_settings()
     if not settings.elevenlabs_api_key:
         raise AppError("CONFIGURATION_ERROR", 500, "Voices aren't set up on this server yet.", detail="ELEVENLABS_API_KEY is not set")
@@ -36,7 +38,7 @@ def synthesize(text: str, speaker: str, *, previous_text: str | None = None, nex
             headers={"xi-api-key": settings.elevenlabs_api_key, "accept": "audio/mpeg"},
             json={
                 "text": text,
-                "model_id": settings.elevenlabs_model_id,
+                "model_id": model_id or settings.elevenlabs_model_id,
                 "voice_settings": VOICE_SETTINGS[speaker],
                 # Context for smooth prosody when a long line is split into pieces.
                 "previous_text": previous_text,

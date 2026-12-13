@@ -1,5 +1,6 @@
 "use client";
 
+import DrillCard from "@/components/streak/DrillCard";
 import {
   ArrowRight,
   BookOpenText,
@@ -122,6 +123,7 @@ export default function LibraryView() {
       {error && <ErrorNote onRetry={load}>{error}</ErrorNote>}
 
       {latest && <ContinueCard guide={latest} />}
+      <DrillCard />
 
       {data.continueListening.length > 0 && (
         <section>

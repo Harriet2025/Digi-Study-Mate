@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Flame, Plus, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -33,7 +33,16 @@ export default function MobileNav() {
       {open && (
         <nav id="mobile-nav" aria-label="Main" className="absolute inset-x-0 top-16 max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-line bg-canvas px-4 pt-2 pb-5 shadow-lg sm:px-6">
           <ul className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-            {[{ href: user ? "/upload" : "/signup?next=%2Fupload", label: user ? "Study new notes" : "Get started free", icon: Plus }, ...items].map((item) => (
+            {[
+              { href: user ? "/upload" : "/signup?next=%2Fupload", label: user ? "Study new notes" : "Get started free", icon: Plus },
+              ...items,
+              ...(user && !user.isGuest
+                ? [
+                    { href: "/drill", label: "Daily drill", icon: Flame },
+                    { href: "/premium", label: user.isPremium ? "Premium · active" : "Go Premium", icon: Sparkles },
+                  ]
+                : []),
+            ].map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}

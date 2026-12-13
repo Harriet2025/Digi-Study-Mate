@@ -13,6 +13,10 @@
   --color-subtle: #4b5563; /* secondary text (7:1 on white) */
   --color-success: #2f6b4f;
   --color-success-soft: #e3f0e8;
+  /* The study-streak flame */
+  --color-flame: #f97316;
+  --color-flame-deep: #9a3412; /* text on flame-soft (7:1) */
+  --color-flame-soft: #fff1e6;
 
   --font-display: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
@@ -52,6 +56,85 @@ html {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+}
+
+/* Study-streak flame (components/streak/StreakFlame.tsx): each layer flickers at its own pace, from the base. */
+.flame-layer {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.flame-lit .flame-outer {
+  animation: flame-flicker 1.6s ease-in-out infinite;
+}
+.flame-lit .flame-middle {
+  animation: flame-flicker 1.15s ease-in-out infinite reverse;
+}
+.flame-lit .flame-inner {
+  animation: flame-flicker 0.8s ease-in-out infinite;
+}
+.flame-lit .flame-glow {
+  animation: flame-glow 2.2s ease-in-out infinite;
+}
+.flame-lit .flame-spark {
+  animation: flame-spark 1.8s ease-out infinite;
+}
+.flame-burst {
+  animation: flame-burst 0.9s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes flame-flicker {
+  0%,
+  100% {
+    transform: scale(1, 1) skewX(0deg);
+  }
+  25% {
+    transform: scale(0.96, 1.06) skewX(-2deg);
+  }
+  50% {
+    transform: scale(1.03, 0.95) skewX(1.5deg);
+  }
+  75% {
+    transform: scale(0.98, 1.04) skewX(-1deg);
+  }
+}
+@keyframes flame-glow {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.75;
+  }
+}
+@keyframes flame-spark {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-14px);
+    opacity: 0;
+  }
+}
+@keyframes flame-burst {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flame-lit .flame-layer,
+  .flame-lit .flame-glow,
+  .flame-lit .flame-spark,
+  .flame-burst {
+    animation: none;
   }
 }
 

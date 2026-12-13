@@ -39,7 +39,10 @@ class Settings(BaseSettings):
 
     # --- ElevenLabs (voices) -------------------------------------------------
     elevenlabs_api_key: str = ""
+    #: The natural, most human-sounding voices (Premium).
     elevenlabs_model_id: str = "eleven_multilingual_v2"
+    #: The standard voices for free accounts: the same speakers on a faster model that costs half as much.
+    elevenlabs_standard_model_id: str = "eleven_flash_v2_5"
     elevenlabs_voice_alex: str = "JBFqnCBsd6RMkjVDRZzb"  # "George": warm, mature narrator
     elevenlabs_voice_sam: str = "TX3LPaxmHKxFdv7VOQHJ"  # "Liam": young, energetic
     tts_concurrency: int = Field(default=2, ge=1, le=20)
@@ -51,6 +54,14 @@ class Settings(BaseSettings):
     # --- Accounts -------------------------------------------------------------
     #: The website's public address (no trailing slash). Used for the Google redirect and secure cookies.
     app_url: str = "http://localhost:3000"
+
+    # Payments (Paystack: mobile money and cards). Test keys (sk_test_…) work end to end without real money.
+    paystack_secret_key: str = ""
+    currency: str = "GHS"
+    #: Pass prices in the smallest unit of the currency (pesewas): GH₵10 a week, GH₵30 a month, GH₵40 for 6 weeks.
+    price_week: int = Field(default=1_000, ge=100)
+    price_month: int = Field(default=3_000, ge=100)
+    price_exam: int = Field(default=4_000, ge=100)
     #: "Continue with Google" appears when both are set (Google Cloud console → OAuth client, type "Web application").
     google_client_id: str = ""
     google_client_secret: str = ""

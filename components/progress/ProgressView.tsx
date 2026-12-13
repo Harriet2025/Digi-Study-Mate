@@ -6,7 +6,6 @@ import {
   CalendarDays,
   CheckCircle2,
   FileText,
-  Flame,
   Headphones,
   Layers,
   type LucideIcon,
@@ -23,6 +22,7 @@ import { Float } from "@/components/home/Motion";
 import { CountUp, GrowGroup, RevealGroup } from "@/components/motion/Gsap";
 import { api, ApiError, type Insights } from "@/lib/api";
 import { ErrorNote, LinkButton, LoadingBlock } from "@/components/ui";
+import StreakFlame from "@/components/streak/StreakFlame";
 
 type Day = Insights["calendar"][number];
 
@@ -181,9 +181,7 @@ function StreakCard({ streak, calendar }: { streak: Insights["streak"]; calendar
           </p>
         </div>
         <Float distance={6} duration={3.5}>
-          <span className="grid size-14 place-items-center rounded-2xl bg-white/10 text-brand-soft ring-1 ring-white/15" aria-hidden="true">
-            <Flame className="size-7" />
-          </span>
+          <StreakFlame lit={streak.activeToday} className="size-16" />
         </Float>
       </div>
       <p className="relative mt-4 text-sm text-white/80">
@@ -192,6 +190,14 @@ function StreakCard({ streak, calendar }: { streak: Insights["streak"]; calendar
           : streak.current > 0
             ? "Study today to keep your streak alive."
             : "Start a streak today: one lesson or a few flashcards is enough."}
+        {!streak.drillDoneToday && (
+          <>
+            {" "}
+            <Link href="/drill" className="font-semibold text-white underline underline-offset-4">
+              Do today&apos;s 10-minute drill
+            </Link>
+          </>
+        )}
       </p>
       <div className="relative mt-6 grid grid-cols-7 gap-2" aria-label="This week">
         {labels.map((l, i) => {

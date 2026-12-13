@@ -30,7 +30,7 @@ from ..models import (
     User,
     new_uuid,
 )
-from ..study.service import _streaks
+from ..study.streak import streak_lengths as _streaks
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
 MAX_ROOMS_PER_USER = 20
@@ -40,7 +40,7 @@ COUNTDOWN_SECONDS = 5
 REVEAL_SECONDS = 5
 
 #: Leaderboard points per study action (counts from study_events).
-POINTS = {"review": 1, "quiz": 5, "chat": 1, "defense": 3, "exam": 10, "battle": 5, "upload": 2, "listen": 0}
+POINTS = {"review": 1, "quiz": 5, "chat": 1, "defense": 3, "exam": 10, "battle": 5, "upload": 2, "listen": 0, "drill": 5, "teach": 3}
 
 
 def _utcnow() -> datetime:

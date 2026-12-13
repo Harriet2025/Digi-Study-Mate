@@ -156,8 +156,74 @@ export interface PracticeSet {
   questions: PracticeQuestion[];
 }
 
+export interface Streak {
+  current: number;
+  longest: number;
+  activeToday: boolean;
+  drillDoneToday: boolean;
+  nextMilestone: number | null;
+  /** The last 7 days, oldest first. */
+  week: { date: string; active: boolean }[];
+}
+
+export interface DrillQuestion {
+  id: number;
+  guideId: string;
+  lessonTitle: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface Drill {
+  minutes: number;
+  streak: Streak;
+  cards: Flashcard[];
+  questions: DrillQuestion[];
+}
+
+export interface TeachBackResult {
+  id: string;
+  guideId: string;
+  sectionId: number | null;
+  topic: string;
+  inputMode: "typed" | "spoken";
+  explanation: string;
+  score: number;
+  verdict: string;
+  gotRight: string[];
+  missed: { point: string; why: string }[];
+  misconceptions: { said: string; actually: string }[];
+  betterExplanation: string;
+  followUp: string;
+  createdAt: string | null;
+}
+
+export type PassId = "week" | "month" | "exam";
+
+export interface PlanLimits {
+  lessons_per_month: number | null;
+  files_per_upload: number;
+  photos_per_upload: number;
+  pages_per_upload: number;
+  teach_backs_per_month: number | null;
+  mock_exams_per_month: number | null;
+}
+
+export interface BillingStatus {
+  plan: "free" | "premium";
+  premiumUntil: string | null;
+  currency: string;
+  passes: { id: PassId; name: string; days: number; amount: number; note: string }[];
+  limits: { free: PlanLimits; premium: PlanLimits; yours: PlanLimits };
+  usage: { lessons: number; teachBacks: number; mockExams: number };
+  /** False until the Paystack key is set on the server. */
+  paymentsReady: boolean;
+}
+
 export interface Insights {
-  streak: { current: number; longest: number; activeToday: boolean };
+  streak: Streak;
   calendar: {
     date: string;
     listenMinutes: number;
@@ -531,6 +597,8 @@ export class ApiError extends Error {
   }
 }
 
+export const UPGRADE_EVENT = "studymate:upgrade";
+
 const NETWORK_MESSAGE = "Can't reach Study Mate right now. Check your internet connection and try again.";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -546,12 +614,24 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const err = (data as { error?: { message?: string; code?: string } } | null)?.error;
     if (res.status === 401 && err?.code === "UNAUTHENTICATED") redirectToLogin();
     if (res.status === 403 && err?.code === "SIGN_UP_REQUIRED") redirectToSignup();
+    // Free allowance used up, or a Premium feature: offer Premium (components/billing/UpgradeDialog.tsx).
+    if (res.status === 402 && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(UPGRADE_EVENT, { detail: { message: err?.message ?? "", code: err?.code ?? "" } }));
+    }
     const message =
       err?.message ??
       (res.status === 404 ? "Not found." : res.status >= 500 ? "The server ran into a problem. Please try again." : "Request failed.");
     throw new ApiError(message, res.status, err?.code ?? "UNKNOWN");
   }
   return data as T;
+}
+
+function recordingForm(recording: Blob, sectionId?: number | null): FormData {
+  const form = new FormData();
+  const ext = recording.type.includes("mp4") ? "mp4" : recording.type.includes("ogg") ? "ogg" : "webm";
+  form.append("audio", recording, `recording.${ext}`);
+  if (sectionId != null) form.append("sectionId", String(sectionId));
+  return form;
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -609,6 +689,31 @@ export const api = {
   askTutor: (id: string, message: string) =>
     request<{ question: ChatMessage; answer: ChatMessage }>(`/api/guides/${id}/chat`, json("POST", { message })),
   remakePractice: (id: string) => request<GuideDetail>(`/api/guides/${id}/practice`, { method: "POST" }),
+  /** A spoken question as text, for the student to check before sending. */
+  transcribe: (guideId: string, recording: Blob) =>
+    request<{ text: string }>(`/api/guides/${guideId}/transcribe`, { method: "POST", body: recordingForm(recording) }),
+  /** The student explains a lesson step (or the whole lesson, sectionId null) by typing or recording. */
+  teachBack: (guideId: string, sectionId: number | null, answer: string | Blob) =>
+    request<TeachBackResult>(
+      `/api/guides/${guideId}/teach-back`,
+      typeof answer === "string"
+        ? json("POST", { sectionId, explanation: answer })
+        : { method: "POST", body: recordingForm(answer, sectionId) },
+    ),
+  teachBacks: (guideId: string) => request<TeachBackResult[]>(`/api/guides/${guideId}/teach-back`),
+
+  billing: () => request<BillingStatus>("/api/billing"),
+  /** Starts paying for a pass; send the student to authorizationUrl (Paystack: mobile money or card). */
+  checkout: (plan: PassId) => request<{ authorizationUrl: string; reference: string }>("/api/billing/checkout", json("POST", { plan })),
+  verifyPayment: (reference: string) =>
+    request<{ payment: { reference: string; plan: PassId; status: "pending" | "success" | "failed"; premiumUntil: string | null }; billing: BillingStatus }>(
+      `/api/billing/verify?reference=${encodeURIComponent(reference)}`,
+    ),
+
+  streak: () => request<Streak>("/api/streak"),
+  drill: () => request<Drill>("/api/drill"),
+  completeDrill: (body: { cards: number; questions: number; correct: number }) =>
+    request<{ streak: Streak; milestone: number | null }>("/api/drill/complete", json("POST", body)),
 
   projects: () => request<ProjectSummary[]>("/api/projects"),
   project: (id: string) => request<ProjectDetail>(`/api/projects/${id}`),
@@ -848,4 +953,19 @@ export function timeAgo(iso: string | null): string {
   if (diff < 86400) return `${Math.floor(diff / 3600)} h ago`;
   const days = Math.floor(diff / 86400);
   return days === 1 ? "yesterday" : days < 30 ? `${days} days ago` : new Date(iso).toLocaleDateString();
+}
+
+/** 3000 pesewas → "GH₵30". Amounts come in the currency's smallest unit. */
+export function formatMoney(amount: number, currency: string): string {
+  const value = amount / 100;
+  return new Intl.NumberFormat("en-GH", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+  }).format(value);
+}
+
+/** "Friday 3 January" */
+export function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 }

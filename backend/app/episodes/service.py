@@ -21,6 +21,7 @@ from ..ingestion.service import load_document_text
 from ..ingestion.uploads import ensure_usable, restart_waiting, wait_until_ready
 from ..stages import counted, stage_label
 from ..models import Document, Episode, EpisodeSegment, Flashcard, ListeningProgress, StudyEvent, new_uuid
+from ..billing.service import is_premium
 from ..tts import elevenlabs
 from ..tts.audio import episode_dir, join_episode, render_episode_audio
 
@@ -127,8 +128,14 @@ def _run(db: Session, episode_id: str) -> None:
     )
 
     set_stage("recording", 30)
+    # Premium lessons get the natural voices; free ones the standard voices (same speakers, half the cost).
+    settings = get_settings()
+    voice_model = settings.elevenlabs_model_id if is_premium(db) else settings.elevenlabs_standard_model_id
     segments = render_episode_audio(
-        episode.id, script, on_progress=lambda done, total: set_stage("recording", 30 + int(55 * done / total))
+        episode.id,
+        script,
+        on_progress=lambda done, total: set_stage("recording", 30 + int(55 * done / total)),
+        model_id=voice_model,
     )
     episode.segments = [
         EpisodeSegment(

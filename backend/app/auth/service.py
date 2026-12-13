@@ -85,6 +85,8 @@ def user_json(user: User) -> dict:
         "hasPassword": bool(user.password_hash),
         "hasGoogle": bool(user.google_sub),
         "isGuest": user.is_guest,
+        "isPremium": bool(user.premium_until and user.premium_until > datetime.now()),
+        "premiumUntil": user.premium_until.isoformat() if user.premium_until else None,
     }
 
 

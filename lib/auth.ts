@@ -9,6 +9,9 @@ export type User = {
   hasGoogle: boolean;
   /** A free trial account made by uploading before signing up. */
   isGuest: boolean;
+  isPremium: boolean;
+  /** When the current Premium pass ends (ISO time), or null. */
+  premiumUntil: string | null;
 };
 
 export const SESSION_COOKIE = "sm_session";

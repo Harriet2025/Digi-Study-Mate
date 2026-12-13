@@ -22,6 +22,7 @@ from ..models import (
     StudyGuide,
 )
 from ..guides.service import guide_summary
+from .streak import daily_totals, is_active, streak_status
 
 CALENDAR_DAYS = 84  # 12 weeks
 
@@ -95,35 +96,13 @@ def library(db: Session) -> dict:
 # --- Insights -------------------------------------------------------------------------------------
 
 
-def _streaks(active_days: set[date], today: date) -> tuple[int, int]:
-    """(current streak, longest streak). The current streak survives until the end of today."""
-    current = 0
-    day = today if today in active_days else today - timedelta(days=1)
-    while day in active_days:
-        current += 1
-        day -= timedelta(days=1)
-
-    longest = run = 0
-    previous: date | None = None
-    for d in sorted(active_days):
-        run = run + 1 if previous and d - previous == timedelta(days=1) else 1
-        longest = max(longest, run)
-        previous = d
-    return current, longest
-
-
 def insights(db: Session) -> dict:
     today = date.today()
     since = datetime.combine(today - timedelta(days=CALENDAR_DAYS - 1), datetime.min.time())
 
-    per_day: dict[date, dict[str, float]] = defaultdict(lambda: dict.fromkeys(STUDY_EVENT_KINDS, 0.0))
-    for kind, amount, created in db.execute(select(StudyEvent.kind, StudyEvent.amount, StudyEvent.created_at)):
-        per_day[created.date()][kind] += amount
-
-    active_days = {
-        d for d, v in per_day.items() if v["listen"] >= 60 or v["review"] or v["defense"] or v["quiz"] or v["chat"] or v["exam"] or v["battle"]
-    }
-    current, longest = _streaks(active_days, today)
+    per_day = daily_totals(db)
+    active_days = {d for d, v in per_day.items() if is_active(v)}
+    streak = streak_status(db, per_day)
 
     calendar = []
     for offset in range(CALENDAR_DAYS):
@@ -167,7 +146,7 @@ def insights(db: Session) -> dict:
     weak_questions.sort(key=lambda w: w["bestScore"])
 
     return {
-        "streak": {"current": current, "longest": longest, "activeToday": today in active_days},
+        "streak": streak,
         "calendar": calendar,
         "totals": {
             "listenMinutes": round(totals_listen / 60),

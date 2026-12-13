@@ -19,7 +19,7 @@ export default function TermsPage() {
       </section>
       <section>
         <h2>Beta</h2>
-        <p>Study Mate is free while in beta. Features and limits may change, and we&apos;ll tell you before anything you rely on stops being free.</p>
+        <p>Study Mate has a free plan and paid Premium passes. A pass is paid once through our payment provider, Paystack (mobile money or card), lasts for the number of days shown when you buy it, and never renews by itself. Features and limits may change, and we&apos;ll tell you before anything you&apos;ve paid for changes.</p>
       </section>
       <section>
         <h2>Your account</h2>

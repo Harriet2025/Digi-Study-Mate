@@ -2,10 +2,11 @@
 
 import { Lightbulb, Square, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { GuideDetail, GuideSection } from "@/lib/api";
+import { api, type GuideDetail, type GuideSection, type TeachBackResult } from "@/lib/api";
 import { Button, ProgressBar } from "@/components/ui";
 import Markdown from "./Markdown";
 import MermaidDiagram from "./MermaidDiagram";
+import TeachBack from "./TeachBack";
 
 export default function LearnTab({ guide, onFinish, onAsk }: { guide: GuideDetail; onFinish: () => void; onAsk: () => void }) {
   const storageKey = `studymate.guide.${guide.guideId}.section`;
@@ -13,6 +14,19 @@ export default function LearnTab({ guide, onFinish, onAsk }: { guide: GuideDetai
   const [visited, setVisited] = useState<Set<number>>(new Set([0]));
   const sections = guide.sections;
   const section = sections[index];
+  // The latest teach-back for each step, so the student can see how they did last time.
+  const [lastTeach, setLastTeach] = useState<Record<string, TeachBackResult>>({});
+
+  useEffect(() => {
+    api
+      .teachBacks(guide.guideId)
+      .then((all) => {
+        const latest: Record<string, TeachBackResult> = {};
+        for (const t of [...all].reverse()) latest[String(t.sectionId)] = t;
+        setLastTeach(latest);
+      })
+      .catch(() => {});
+  }, [guide.guideId]);
 
   // Remember where the student was in this lesson.
   useEffect(() => {
@@ -87,6 +101,14 @@ export default function LearnTab({ guide, onFinish, onAsk }: { guide: GuideDetai
       {/* Current section */}
       <article key={section.id} className="min-w-0">
         <SectionView section={section} number={index + 1} />
+        <TeachBack
+          key={`teach-${section.id}`}
+          guideId={guide.guideId}
+          sectionId={section.id}
+          topic={section.title}
+          previous={lastTeach[String(section.id)]}
+          onResult={(r) => setLastTeach((m) => ({ ...m, [String(section.id)]: r }))}
+        />
 
         <div className="mt-10 flex flex-col-reverse gap-3 border-t border-line pt-6 sm:flex-row sm:items-center sm:justify-between">
           <Button variant="secondary" onClick={() => go(index - 1)} disabled={index === 0}>

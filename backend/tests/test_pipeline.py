@@ -273,7 +273,7 @@ def test_spaced_repetition_schedule():
 def test_streaks():
     from datetime import date, timedelta
 
-    from app.study.service import _streaks
+    from app.study.streak import streak_lengths as _streaks
 
     today = date(2026, 11, 16)
     days = {today - timedelta(days=i) for i in (1, 2, 3)} | {today - timedelta(days=10)}

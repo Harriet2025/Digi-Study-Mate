@@ -68,6 +68,44 @@ class User(TimestampMixin, Base):
     avatar_url: Mapped[str | None] = mapped_column(String(500))
     #: A trial account made when someone uploads before signing up. Signing up turns it into a full account.
     is_guest: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    #: Premium lasts until this moment (passes are paid for with mobile money or card through Paystack).
+    premium_until: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+PLAN_IDS = ("week", "month", "exam")
+PAYMENT_STATUSES = ("pending", "success", "failed")
+USAGE_KINDS = ("lesson", "teach_back", "mock_exam")
+
+
+class Payment(OwnedMixin, TimestampMixin, Base):
+    """One Premium pass bought through Paystack. Premium is granted once, when Paystack confirms the payment."""
+
+    __tablename__ = "payments"
+
+    #: Our reference, sent to Paystack and used to verify the payment.
+    reference: Mapped[str] = mapped_column(String(64), primary_key=True)
+    plan: Mapped[str] = mapped_column(Enum(*PLAN_IDS, name="payment_plan"), nullable=False)
+    #: In the smallest unit (pesewas for cedis).
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    status: Mapped[str] = mapped_column(Enum(*PAYMENT_STATUSES, name="payment_status"), nullable=False, default="pending")
+    #: "mobile_money" or "card", as Paystack reports it.
+    channel: Mapped[str | None] = mapped_column(String(30))
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime)
+    #: When the Premium this payment bought ends.
+    premium_until: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class UsageRecord(OwnedMixin, Base):
+    """Counts what free accounts use each month (lessons made, teach-backs, marked mock exams).
+    Kept even when the lesson is deleted, so deleting doesn't give the allowance back."""
+
+    __tablename__ = "usage_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(Enum(*USAGE_KINDS, name="usage_kind"), nullable=False)
+    ref_id: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.now, index=True)
 
 
 class UserSession(TimestampMixin, Base):
@@ -316,7 +354,7 @@ class Flashcard(OwnedMixin, TimestampMixin, Base):
     guide: Mapped["StudyGuide | None"] = relationship(back_populates="flashcards")
 
 
-STUDY_EVENT_KINDS = ("listen", "review", "defense", "upload", "quiz", "chat", "exam", "battle")
+STUDY_EVENT_KINDS = ("listen", "review", "defense", "upload", "quiz", "chat", "exam", "battle", "drill", "teach")
 
 
 class StudyEvent(OwnedMixin, Base):
@@ -465,6 +503,23 @@ class ChatMessage(OwnedMixin, TimestampMixin, Base):
     sources: Mapped[list[dict[str, str]] | None] = mapped_column(JSON)
 
     guide: Mapped[StudyGuide] = relationship(back_populates="messages")
+
+
+class TeachBack(OwnedMixin, TimestampMixin, Base):
+    """The student explains part of a lesson in their own words (typed or spoken); the AI points out what they missed."""
+
+    __tablename__ = "teach_backs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    guide_id: Mapped[str] = mapped_column(ForeignKey("study_guides.id", ondelete="CASCADE"), nullable=False, index=True)
+    #: The lesson step explained; empty when the student explained the whole lesson.
+    section_id: Mapped[int | None] = mapped_column(Integer)
+    topic: Mapped[str] = mapped_column(String(300), nullable=False)
+    input_mode: Mapped[str] = mapped_column(Enum("typed", "spoken", name="teach_back_input"), nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    score: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    #: {"verdict", "gotRight", "missed", "misconceptions", "betterExplanation", "followUp"}
+    result: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
 
 
 # ---------------------------------------------------------------------------

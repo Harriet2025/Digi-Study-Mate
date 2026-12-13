@@ -7,7 +7,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from ..ask.service import MAX_AUDIO_BYTES, transcribe
 from ..auth.deps import guest_limit
+from ..billing.service import check_allowance, record_usage
 from ..auth.scoping import as_current_user
 from ..config import get_settings
 from ..db import get_db
@@ -15,6 +17,7 @@ from ..errors import AppError
 from ..exams.summary import mark_summary_started, render_summary_pdf, run_summary_job, summary_status
 from ..flashcards.service import card_json, deck_stats, list_cards
 from ..models import ChatMessage, StudyGuide
+from ..study.teach import MAX_EXPLANATION_CHARS, evaluate_teach_back, list_teach_backs
 from ..guides.service import (
     chat,
     delete_guide,
@@ -49,6 +52,7 @@ class CreateGuideBody(BaseModel):
 def create(body: CreateGuideBody, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)) -> dict:
     """Start making a study space (guided lesson, diagrams, flashcards, quiz, resources) in the background."""
     guest_limit(request, db.scalar(select(func.count(StudyGuide.id))) or 0, 1)
+    check_allowance(db, "lesson")
     page_start, page_end = body.pageStart, body.pageEnd
     if request.state.user.is_guest:
         # A guest's trial lesson covers a limited number of pages so it's ready quickly.
@@ -63,6 +67,7 @@ def create(body: CreateGuideBody, request: Request, background: BackgroundTasks,
         level=body.level,
         language=body.language,
     )
+    record_usage(db, "lesson", guide.id)
     background.add_task(as_current_user(run_guide_job), guide.id)
     return guide_summary(guide)
 
@@ -137,3 +142,74 @@ def flashcards(guide_id: str, due: bool = True, db: Session = Depends(get_db)) -
         "cards": [card_json(c) for c in list_cards(db, episode_id=None, guide_id=guide_id, due_only=due, limit=100)],
         "stats": deck_stats(db, guide_id=guide_id),
     }
+
+
+# --- Speaking instead of typing ------------------------------------------------------------------
+
+
+async def _read_recording(audio) -> bytes:
+    if audio is None or isinstance(audio, str):
+        raise AppError("INVALID_REQUEST", 400, "No recording was received.")
+    return await audio.read(MAX_AUDIO_BYTES + 1)
+
+
+@router.post("/{guide_id}/transcribe")
+async def transcribe_question(guide_id: str, request: Request, db: Session = Depends(get_db)) -> dict:
+    """A spoken question (multipart "audio") as text, so the student can check it before it is sent to the tutor."""
+    guide = get_guide(db, guide_id)
+    form = await request.form()
+    audio = form.get("audio")
+    data = await _read_recording(audio)
+    text = await run_in_threadpool(transcribe, data, audio.content_type, prompt=guide.title)
+    if not text.strip():
+        raise AppError("NO_SPEECH", 422, "We couldn't hear anything. Try again a little closer to the mic.")
+    return {"text": text.strip()}
+
+
+# --- Teach it back --------------------------------------------------------------------------------
+
+
+class TeachBackBody(BaseModel):
+    sectionId: int | None = Field(default=None, ge=1)
+    explanation: str = Field(min_length=1, max_length=MAX_EXPLANATION_CHARS)
+
+
+@router.post("/{guide_id}/teach-back")
+async def teach_back(guide_id: str, request: Request, db: Session = Depends(get_db)) -> dict:
+    """Typed explanation: JSON {sectionId?, explanation}. Spoken: multipart {sectionId?, audio}."""
+    guide = get_guide(db, guide_id)
+    if guide.status != "ready":
+        raise AppError("NOT_READY", 409, "This lesson is still being made.")
+    check_allowance(db, "teach_back")
+    content_type = request.headers.get("content-type", "").lower()
+
+    if content_type.startswith("multipart/form-data"):
+        form = await request.form()
+        raw_section = form.get("sectionId")
+        try:
+            section_id = int(raw_section) if isinstance(raw_section, str) and raw_section else None
+        except ValueError as err:
+            raise AppError("INVALID_REQUEST", 400, "sectionId must be a number.") from err
+        audio = form.get("audio")
+        data = await _read_recording(audio)
+        text = await run_in_threadpool(transcribe, data, audio.content_type, prompt=guide.title)
+        if not text.strip():
+            raise AppError("NO_SPEECH", 422, "We couldn't hear an explanation. Try recording again.")
+        result = await run_in_threadpool(evaluate_teach_back, db, guide, section_id, text, "spoken")
+        record_usage(db, "teach_back", result["id"])
+        return result
+
+    try:
+        body = TeachBackBody.model_validate(await request.json())
+    except ValueError as err:
+        raise AppError("INVALID_REQUEST", 400, "Send JSON with your explanation.", detail=repr(err)) from err
+    result = await run_in_threadpool(evaluate_teach_back, db, guide, body.sectionId, body.explanation, "typed")
+    record_usage(db, "teach_back", result["id"])
+    return result
+
+
+@router.get("/{guide_id}/teach-back")
+def teach_backs(guide_id: str, db: Session = Depends(get_db)) -> list[dict]:
+    """Earlier explanations for this lesson, newest first, with their feedback."""
+    get_guide(db, guide_id)
+    return list_teach_backs(db, guide_id)

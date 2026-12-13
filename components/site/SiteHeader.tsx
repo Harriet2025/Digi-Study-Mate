@@ -1,5 +1,6 @@
 import Link from "next/link";
 import AccountMenu from "@/components/auth/AccountMenu";
+import StreakBadge from "@/components/streak/StreakBadge";
 import BackButton from "./BackButton";
 import MobileNav from "./MobileNav";
 import NavLinks from "./NavLinks";
@@ -29,6 +30,7 @@ export default function SiteHeader() {
         </div>
         <NavLinks />
         <div className="flex items-center gap-2">
+          <StreakBadge />
           <AccountMenu />
           <MobileNav />
         </div>

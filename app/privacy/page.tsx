@@ -25,6 +25,10 @@ export default function PrivacyPage() {
           <li><strong>ElevenLabs</strong> creates the voices for audio lessons. It receives the lesson script.</li>
           <li><strong>Vercel</strong> hosts the website and <strong>Railway</strong> hosts the server, database and files.</li>
           <li><strong>Google</strong>, only if you choose “Continue with Google”.</li>
+          <li>
+            <strong>Paystack</strong>, only if you buy a Premium pass. It receives your email and the amount, and handles your mobile money or
+            card details itself. Study Mate never sees or stores your card or mobile money PIN.
+          </li>
         </ul>
       </section>
       <section>

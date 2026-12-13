@@ -29,6 +29,7 @@ import {
   MAX_PHOTO_BYTES,
   MAX_PHOTOS,
   STYLE_OPTIONS,
+  UPGRADE_EVENT,
   unitOf,
   uploadNotes,
   type LessonLanguage,
@@ -64,6 +65,15 @@ export default function UploadFlow({ initialDocumentId }: { initialDocumentId?: 
   const [doc, setDoc] = useState<UploadedDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState({ fraction: 0, label: "" });
+  // How much this account can add to one set of notes (free accounts have less than Premium).
+  const [allowance, setAllowance] = useState({ files: MAX_FILES, photos: MAX_PHOTOS, free: false });
+
+  useEffect(() => {
+    api
+      .billing()
+      .then((b) => setAllowance({ files: b.limits.yours.files_per_upload, photos: b.limits.yours.photos_per_upload, free: b.plan === "free" }))
+      .catch(() => {});
+  }, []);
 
   // Coming from the library with an existing document.
   useEffect(() => {
@@ -92,8 +102,16 @@ export default function UploadFlow({ initialDocumentId }: { initialDocumentId?: 
     const ok = picked.filter((f) => problemWith(f) === null);
     const next = [...files, ...ok];
     const photos = next.filter(isPhoto).length;
-    if (next.length - photos > MAX_FILES) return setError(`Add up to ${MAX_FILES} PDF or PowerPoint files to one set of notes.`);
-    if (photos > MAX_PHOTOS) return setError(`Add up to ${MAX_PHOTOS} photos to one set of notes.`);
+    const over =
+      next.length - photos > allowance.files
+        ? `${allowance.free ? "Free accounts can add" : "Add"} up to ${allowance.files} PDF or PowerPoint files to one set of notes.`
+        : photos > allowance.photos
+          ? `${allowance.free ? "Free accounts can add" : "Add"} up to ${allowance.photos} photos to one set of notes.`
+          : null;
+    if (over) {
+      if (allowance.free) window.dispatchEvent(new CustomEvent(UPGRADE_EVENT, { detail: { message: `${over} Go Premium to add more.` } }));
+      return setError(over);
+    }
     setFiles(next);
     if (problems.length) setError(problems.join(" "));
   };
@@ -119,7 +137,7 @@ export default function UploadFlow({ initialDocumentId }: { initialDocumentId?: 
       {error && <ErrorNote>{error}</ErrorNote>}
       {step === "pick" && (
         <>
-          <DropZone onFiles={addFiles} compact={files.length > 0} />
+          <DropZone onFiles={addFiles} compact={files.length > 0} maxPhotos={allowance.photos} />
           {files.length > 0 && (
             <SelectedFiles
               files={files}
@@ -172,7 +190,7 @@ function Stepper({ current }: { current: 1 | 2 }) {
   );
 }
 
-function DropZone({ onFiles, compact }: { onFiles: (files: File[]) => void; compact: boolean }) {
+function DropZone({ onFiles, compact, maxPhotos }: { onFiles: (files: File[]) => void; compact: boolean; maxPhotos: number }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -234,7 +252,7 @@ function DropZone({ onFiles, compact }: { onFiles: (files: File[]) => void; comp
       {!compact && (
         <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2 text-xs text-subtle">
           <li>Several PDFs or .pptx, up to 25 MB each</li>
-          <li>Up to {MAX_PHOTOS} photos</li>
+          <li>Up to {maxPhotos} photos</li>
           <li>Combined into one lesson</li>
         </ul>
       )}

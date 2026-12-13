@@ -24,6 +24,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from ..ai.groq import groq_read_image
 from ..auth.scoping import acting_as
+from ..billing.plans import FREE
+from ..billing.service import limits as account_limits
 from ..config import get_settings
 from ..db import get_engine
 from ..errors import AppError
@@ -36,6 +38,7 @@ from .types import ExtractedPage, ValidatedUpload
 logger = logging.getLogger("study_mate.uploads")
 
 #: Limits for one set of notes.
+# The most anyone can add to one set of notes (Premium); free accounts have lower limits (billing/plans.py).
 MAX_FILES = 30
 MAX_PHOTOS = 150
 MAX_TOTAL_PAGES = 1_500
@@ -66,9 +69,22 @@ def _next_chunk_index(db: Session, document_id: str) -> int:
     return (db.scalar(select(func.max(DocumentChunk.chunk_index)).where(DocumentChunk.document_id == document_id)) or 0) + 1
 
 
-def _check_room(document: Document, new_pages: int) -> None:
-    if document.page_count + new_pages > MAX_TOTAL_PAGES:
-        raise AppError("TOO_MANY_PAGES", 413, f"One set of notes can have up to {MAX_TOTAL_PAGES:,} pages. Start a second set for the rest.")
+def _allowance(db: Session, field: str) -> tuple[int, bool]:
+    """(how many this account may add to one set of notes, whether that's the free allowance)."""
+    limits = account_limits(db)
+    return getattr(limits, field), limits is FREE
+
+
+def _over_limit(free: bool, allowed: int, what: str) -> AppError:
+    if free:
+        return AppError("LIMIT_REACHED", 402, f"Free accounts can add up to {allowed:,} {what} to one set of notes. Go Premium to add more.")
+    return AppError("TOO_MANY_FILES", 400, f"Add up to {allowed:,} {what} to one set of notes. Start a second set for the rest.")
+
+
+def _check_room(db: Session, document: Document, new_pages: int) -> None:
+    allowed, free = _allowance(db, "pages_per_upload")
+    if document.page_count + new_pages > allowed:
+        raise _over_limit(free, allowed, "pages")
 
 
 # --- Building --------------------------------------------------------------------------------------
@@ -95,10 +111,11 @@ def add_file(db: Session, document_id: str, upload: ValidatedUpload) -> Document
     """Extracts a PDF/PPTX and appends its pages after the ones already uploaded."""
     document = _uploading(db, document_id)
     parts = list(document.parts or [])
-    if len(parts) >= MAX_FILES:
-        raise AppError("TOO_MANY_FILES", 400, f"Add up to {MAX_FILES} files to one set of notes.")
+    allowed, free = _allowance(db, "files_per_upload")
+    if len(parts) >= allowed:
+        raise _over_limit(free, allowed, "files")
     extracted, chunks = extract_and_chunk(upload)
-    _check_room(document, extracted.page_count)
+    _check_room(db, document, extracted.page_count)
 
     offset, index = document.page_count, _next_chunk_index(db, document.id)
     for i, c in enumerate(chunks):
@@ -130,9 +147,10 @@ def add_photos(db: Session, document_id: str, images: list[tuple[str, bytes]]) -
         raise AppError("TOO_MANY_FILES", 400, f"Send up to {PHOTOS_PER_REQUEST} photos per request.")
     parts = list(document.parts or [])
     photos_so_far = sum(p["pageEnd"] - p["pageStart"] + 1 for p in parts if p["kind"] == "photo")
-    if photos_so_far + len(images) > MAX_PHOTOS:
-        raise AppError("TOO_MANY_FILES", 400, f"Add up to {MAX_PHOTOS} photos to one set of notes.")
-    _check_room(document, len(images))
+    allowed, free = _allowance(db, "photos_per_upload")
+    if photos_so_far + len(images) > allowed:
+        raise _over_limit(free, allowed, "photos")
+    _check_room(db, document, len(images))
 
     prepared = [prepare_image(data) for _, data in images]  # fail fast on a file that isn't a photo
     folder = photo_dir(document.id)

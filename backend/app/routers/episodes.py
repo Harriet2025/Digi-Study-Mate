@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from ..auth.scoping import as_current_user
+from ..billing.service import check_allowance, record_usage, require_premium
 from ..db import get_db
 from ..episodes.service import (
     delete_episode,
@@ -44,6 +45,8 @@ class CreateEpisodeBody(BaseModel):
 @router.post("", status_code=202)
 def create(body: CreateEpisodeBody, background: BackgroundTasks, db: Session = Depends(get_db)) -> dict:
     """Start making a lesson. Returns at once with status "queued"; poll GET /api/episodes/{id} for progress."""
+    if not body.guideId:  # the audio version of a study space isn't a second lesson
+        check_allowance(db, "lesson")
     episode = queue_episode(
         db,
         document_id=body.documentId,
@@ -56,6 +59,8 @@ def create(body: CreateEpisodeBody, background: BackgroundTasks, db: Session = D
         language=body.language,
         guide_id=body.guideId,
     )
+    if not body.guideId:
+        record_usage(db, "lesson", episode.id)
     background.add_task(as_current_user(run_episode_job), episode.id)
     return episode_summary(episode)
 
@@ -85,7 +90,8 @@ def progress(episode_id: str, body: ProgressBody, db: Session = Depends(get_db))
 
 @router.get("/{episode_id}/download")
 def download(episode_id: str, db: Session = Depends(get_db)) -> Response:
-    """The whole lesson as one MP3, for offline listening."""
+    """The whole lesson as one MP3, for offline listening (Premium)."""
+    require_premium(db, "Downloading lessons to listen offline")
     audio, filename = download_episode(db, episode_id)
     return Response(
         content=audio, media_type="audio/mpeg", headers={"Content-Disposition": f'attachment; filename="{filename}"'}

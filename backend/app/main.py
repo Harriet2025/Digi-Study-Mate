@@ -21,7 +21,7 @@ from .projects.service import fail_interrupted_projects
 from .exams.service import fail_interrupted_exams
 from .schema import ensure_schema
 from .errors import AppError
-from .routers import ask, auth, defense, documents, episodes, exams, flashcards, guides, media, projects, social, study
+from .routers import ask, auth, billing, defense, documents, drill, episodes, exams, flashcards, guides, media, projects, social, study
 
 logger = logging.getLogger("study_mate")
 
@@ -62,13 +62,14 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(billing.webhook_router)
 
 # Everything else needs a signed-in user, and only ever sees that user's data (see auth/scoping.py).
 # New visitors must create an account before uploading. Trial guests from before that change can still open their
 # one study space (documents, guides, flashcards, media) until they sign up; everything else needs a full account.
 for module in (documents, guides, flashcards, media):
     app.include_router(module.router, dependencies=[Depends(require_user)])
-for module in (study, episodes, projects, ask, defense, exams, social):
+for module in (study, drill, billing, episodes, projects, ask, defense, exams, social):
     app.include_router(module.router, dependencies=[Depends(require_user), Depends(members_only)])
 
 

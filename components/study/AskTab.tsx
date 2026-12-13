@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Mic, Square } from "lucide-react";
 import { api, ApiError, type ChatMessage, type GuideDetail } from "@/lib/api";
+import { formatSeconds, useRecorder } from "@/lib/useRecorder";
 import { ErrorNote, Spinner } from "@/components/ui";
 import Markdown from "./Markdown";
 
@@ -20,8 +22,24 @@ export default function AskTab({ guide, onAnswered }: { guide: GuideDetail; onAn
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const unit = "p.";
+
+  // A spoken question is turned into text and sent like a typed one.
+  const recorder = useRecorder(async (recording) => {
+    setTranscribing(true);
+    setError(null);
+    try {
+      const { text } = await api.transcribe(guide.guideId, recording);
+      await send(text);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't understand that recording. Try again or type your question.");
+    } finally {
+      setTranscribing(false);
+    }
+  }, 120);
+  const recording = recorder.state !== "idle";
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -109,9 +127,9 @@ export default function AskTab({ guide, onAnswered }: { guide: GuideDetail; onAn
         <div ref={endRef} />
       </div>
 
-      {error && (
+      {(error || recorder.hint) && (
         <div className="mt-4">
-          <ErrorNote>{error}</ErrorNote>
+          <ErrorNote>{error ?? recorder.hint}</ErrorNote>
         </div>
       )}
 
@@ -136,27 +154,57 @@ export default function AskTab({ guide, onAnswered }: { guide: GuideDetail; onAn
         }}
         className="sticky bottom-4 mt-4 flex items-end gap-2 rounded-2xl border border-line bg-white p-2 shadow-lg"
       >
-        <label htmlFor="ask" className="sr-only">
-          Your question
-        </label>
-        <textarea
-          id="ask"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              send(draft);
-            }
-          }}
-          rows={1}
-          maxLength={2000}
-          placeholder="Ask a question about this lesson…"
-          className="max-h-40 min-h-12 flex-1 resize-none bg-transparent px-3 py-3 focus:outline-none"
-        />
+        {recording || transcribing ? (
+          <p className="flex min-h-12 flex-1 items-center gap-2 px-3 py-3 text-subtle" aria-live="polite">
+            {transcribing ? (
+              <>
+                <Spinner className="size-4" /> Turning your voice into text…
+              </>
+            ) : (
+              <>
+                <span className="size-2.5 rounded-full bg-red-600 motion-safe:animate-pulse" aria-hidden="true" />
+                Listening… <span className="tabular-nums">{formatSeconds(recorder.seconds)}</span>
+                <span className="hidden sm:inline">· tap stop when you&apos;re done</span>
+              </>
+            )}
+          </p>
+        ) : (
+          <>
+            <label htmlFor="ask" className="sr-only">
+              Your question
+            </label>
+            <textarea
+              id="ask"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send(draft);
+                }
+              }}
+              rows={1}
+              maxLength={2000}
+              placeholder="Ask a question, or tap the mic and say it…"
+              className="max-h-40 min-h-12 flex-1 resize-none bg-transparent px-3 py-3 focus:outline-none"
+            />
+          </>
+        )}
+        <button
+          type="button"
+          onClick={recording ? recorder.stop : recorder.start}
+          disabled={sending || transcribing || recorder.state === "starting"}
+          aria-label={recording ? "Stop and send your spoken question" : "Ask by voice"}
+          title={recording ? "Stop and send" : "Ask by voice"}
+          className={`grid size-12 shrink-0 place-items-center rounded-full transition disabled:opacity-40 ${
+            recording ? "bg-red-600 text-white hover:bg-red-700" : "text-brand-deep hover:bg-muted"
+          }`}
+        >
+          {recording ? <Square className="size-4 fill-current" aria-hidden="true" /> : <Mic className="size-5" aria-hidden="true" />}
+        </button>
         <button
           type="submit"
-          disabled={sending || !draft.trim()}
+          disabled={sending || recording || transcribing || !draft.trim()}
           aria-label="Send question"
           className="grid size-12 shrink-0 place-items-center rounded-full bg-brand text-white transition hover:bg-brand-deep disabled:opacity-40"
         >

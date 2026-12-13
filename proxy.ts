@@ -29,5 +29,7 @@ export const config = {
     "/exams/:path*",
     "/rooms/:path*",
     "/battle/:path*",
+    "/drill",
+    "/premium/:path*",
   ],
 };

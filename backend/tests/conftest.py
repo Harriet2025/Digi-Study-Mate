@@ -13,6 +13,19 @@ os.environ["GROQ_API_KEY"] = "test-groq-key"
 os.environ["ELEVENLABS_API_KEY"] = "test-elevenlabs-key"
 
 
+def set_premium(c, days: float | None = 365) -> None:
+    """Gives the signed-in user of client `c` Premium for `days` (None takes it away)."""
+    from datetime import datetime, timedelta
+
+    from app.db import _session_factory
+    from app.models import User
+
+    user_id = c.get("/api/auth/me").json()["user"]["id"]
+    with _session_factory()() as db:
+        db.get(User, user_id).premium_until = None if days is None else datetime.now() + timedelta(days=days)
+        db.commit()
+
+
 @pytest.fixture(scope="session")
 def client():
     from fastapi.testclient import TestClient
@@ -24,6 +37,8 @@ def client():
     with TestClient(app) as c:
         r = c.post("/api/auth/signup", json={"name": "Test Student", "email": "student@example.com", "password": "correct horse"})
         assert r.status_code == 201, r.text
+        # Most tests are about features, not plans: this student has Premium (test_billing covers free accounts).
+        set_premium(c)
         yield c
 
 
@@ -36,10 +51,12 @@ def make_client(client):
 
     from app.main import app
 
-    def make(name: str = "Other Student") -> TestClient:
+    def make(name: str = "Other Student", premium: bool = True) -> TestClient:
         c = TestClient(app)
         r = c.post("/api/auth/signup", json={"name": name, "email": f"{uuid4().hex[:10]}@example.com", "password": "password123"})
         assert r.status_code == 201, r.text
+        if premium:
+            set_premium(c)
         return c
 
     return make

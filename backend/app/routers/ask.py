@@ -3,7 +3,12 @@ import json
 from fastapi import APIRouter, File, Form, UploadFile
 from pydantic import BaseModel, Field, ValidationError
 
+from fastapi import Depends
+from sqlalchemy.orm import Session
+
 from ..ask.service import MAX_AUDIO_BYTES, ask
+from ..billing.service import require_premium
+from ..db import get_db
 from ..errors import AppError
 
 router = APIRouter(prefix="/api", tags=["ask"])
@@ -17,8 +22,9 @@ class AskContext(BaseModel):
 
 
 @router.post("/ask")
-def interrupt_and_ask(audio: UploadFile = File(...), context: str = Form("{}")) -> dict:
-    """The "Interrupt & Ask" flow: spoken question → Whisper → Alex's answer → Alex's voice (MP3, base64)."""
+def interrupt_and_ask(audio: UploadFile = File(...), context: str = Form("{}"), db: Session = Depends(get_db)) -> dict:
+    """The "Interrupt & Ask" flow: spoken question → Whisper → Alex's answer → Alex's voice (MP3, base64). Premium."""
+    require_premium(db, "Talking to your tutor during a lesson")
     try:
         ctx = AskContext.model_validate(json.loads(context))
     except (json.JSONDecodeError, ValidationError) as err:

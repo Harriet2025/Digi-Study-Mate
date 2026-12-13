@@ -318,17 +318,31 @@ const START_HREF = "/signup?next=%2Fupload";
 
 const TIERS: { name: string; price: string; note: string; items: string[]; cta: string; href: string; highlight?: boolean }[] = [
   {
-    name: "Student",
-    price: "Free during beta",
-    note: "With a free account",
+    name: "Free",
+    price: "GH₵0",
+    note: "With a free account, forever",
     items: [
-      "Study spaces for all your courses*",
-      "Flashcards, quizzes and a tutor for your notes",
-      "Audio lessons with Alex & Sam",
-      "Presentation coach: slides, script and walkthrough",
-      "Progress, streaks and weak spots",
+      "3 new lessons a month, with audio in a standard voice",
+      "Flashcards and a daily drill that keeps your streak 🔥",
+      "A tutor you can ask by typing or by voice",
+      "Teach it back: explain a topic, see what you missed",
+      "Past questions, practice exams and study rooms",
     ],
     cta: "Create a free account",
+    href: START_HREF,
+  },
+  {
+    name: "Premium",
+    price: "From GH₵10",
+    note: "a week · GH₵30 a month · GH₵40 for exam season",
+    items: [
+      "Unlimited lessons with natural, human-like voices",
+      "Upload 50+ photos and long notes at once",
+      "Unlimited teach-backs and marked mock exams",
+      "Host quiz battles for your class",
+      "Talk to your tutor during lessons, and listen offline",
+    ],
+    cta: "Start free, upgrade any time",
     href: START_HREF,
     highlight: true,
   },
@@ -339,9 +353,10 @@ function Pricing() {
     <section id="pricing" className="mx-auto max-w-5xl px-4 py-20 sm:px-6 md:py-24">
       <Reveal className="text-center">
         <Eyebrow>Pricing</Eyebrow>
-        <h2 className="mt-3 font-display text-3xl font-bold tracking-tight sm:text-4xl">Free while we&apos;re in beta</h2>
+        <h2 className="mt-3 font-display text-3xl font-bold tracking-tight sm:text-4xl">Start free. Go Premium when exams get close.</h2>
+        <p className="mx-auto mt-3 max-w-xl text-subtle">Pay for a week, a month or the exam season with mobile money or a card. Passes never renew by themselves.</p>
       </Reveal>
-      <div className="mx-auto mt-12 grid max-w-md grid-cols-1 gap-5">
+      <div className="mx-auto mt-12 grid max-w-3xl grid-cols-1 gap-5 md:grid-cols-2">
         {TIERS.map((t) => (
           <Reveal key={t.name} className="h-full">
             <div
@@ -372,9 +387,6 @@ function Pricing() {
           </Reveal>
         ))}
       </div>
-      <p className="mt-6 text-center text-sm text-subtle">
-        *Fair use while in beta. Paid plans with mobile money may come later, and we&apos;ll tell you before anything changes.
-      </p>
     </section>
   );
 }

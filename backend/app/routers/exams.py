@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from ..auth.scoping import as_current_user
+from ..billing.service import check_allowance, record_usage
 from ..db import get_db
 from ..errors import AppError
 from ..exams.service import (
@@ -118,6 +119,9 @@ class MockBody(BaseModel):
 
 @router.post("/mocks", status_code=202)
 def new_mock(body: MockBody, background: BackgroundTasks, db: Session = Depends(get_db)) -> dict:
+    """Exam mode (timed, written answers marked) counts towards a free account's monthly mock exam; practice mode is free."""
+    if body.mode == "exam":
+        check_allowance(db, "mock_exam")
     mock = create_mock(
         db,
         bank_id=body.bankId,
@@ -127,6 +131,8 @@ def new_mock(body: MockBody, background: BackgroundTasks, db: Session = Depends(
         duration_minutes=body.durationMinutes,
         topic=body.topic,
     )
+    if body.mode == "exam":
+        record_usage(db, "mock_exam", mock.id)
     background.add_task(as_current_user(run_mock_job), mock.id)
     return mock_summary(mock)
 

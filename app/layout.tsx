@@ -4,6 +4,8 @@ import SmoothScroll from "@/components/motion/SmoothScroll";
 import RegisterServiceWorker from "@/components/pwa/RegisterServiceWorker";
 import SiteFooter from "@/components/site/SiteFooter";
 import SiteHeader from "@/components/site/SiteHeader";
+import UpgradeDialog from "@/components/billing/UpgradeDialog";
+import PremiumEndingBanner from "@/components/billing/PremiumEndingBanner";
 import "./globals.css";
 
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta", display: "swap" });
@@ -29,9 +31,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${jakarta.variable} ${inter.variable}`}>
       <body className="flex min-h-screen flex-col bg-page font-sans text-ink antialiased">
         <SiteHeader />
+        <PremiumEndingBanner />
         <div className="flex-1">{children}</div>
         <SiteFooter />
         <RegisterServiceWorker />
+        <UpgradeDialog />
         <SmoothScroll />
       </body>
     </html>

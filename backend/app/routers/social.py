@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from ..billing.service import require_premium
 from ..db import get_db
 from ..social.service import (
     answer_battle,
@@ -100,6 +101,8 @@ class BattleBody(BaseModel):
 
 @router.post("/battles", status_code=201)
 def new_battle(body: BattleBody, request: Request, db: Session = Depends(get_db)) -> dict:
+    """Hosting a battle is Premium; joining one is free."""
+    require_premium(db, "Hosting a quiz battle")
     battle = create_battle(db, request.state.user, guide_id=body.guideId, room_id=body.roomId, seconds=body.secondsPerQuestion)
     return battle_summary(battle)
 

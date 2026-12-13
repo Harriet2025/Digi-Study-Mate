@@ -16,6 +16,7 @@ from .config import get_settings
 from .db import get_engine
 from .episodes.service import fail_interrupted_jobs
 from .guides.service import fail_interrupted_guides
+from .ingestion.uploads import resume_unfinished
 from .projects.service import fail_interrupted_projects
 from .exams.service import fail_interrupted_exams
 from .schema import ensure_schema
@@ -40,6 +41,9 @@ async def lifespan(_: FastAPI):
             failed = fail_interrupted_jobs(db) + fail_interrupted_guides(db) + fail_interrupted_projects(db) + fail_interrupted_exams(db)
             if failed:
                 logger.warning("Marked %d interrupted lesson(s) as failed", failed)
+            resumed = resume_unfinished(db)
+            if resumed:
+                logger.info("Carrying on reading photos for %d upload(s)", resumed)
             removed = delete_old_guests(db)
             if removed:
                 logger.info("Removed %d expired guest trial(s)", removed)

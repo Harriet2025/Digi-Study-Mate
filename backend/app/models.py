@@ -95,16 +95,31 @@ class PasswordReset(TimestampMixin, Base):
 # ---------------------------------------------------------------------------
 
 
+SOURCE_TYPES = ("pdf", "pptx", "images", "combined")
+DOCUMENT_STATUSES = ("uploading", "processing", "ready", "failed")
+
+
 class Document(OwnedMixin, TimestampMixin, Base):
+    """One set of study notes: a single PDF/PPTX, a set of photos, or several files combined ("combined")."""
+
     __tablename__ = "documents"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(127), nullable=False)
-    source_type: Mapped[str] = mapped_column(Enum("pdf", "pptx", "images", name="source_type"), nullable=False)
+    source_type: Mapped[str] = mapped_column(Enum(*SOURCE_TYPES, name="source_type"), nullable=False)
     byte_size: Mapped[int] = mapped_column(Integer, nullable=False)
     page_count: Mapped[int] = mapped_column(Integer, nullable=False)
     chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: uploading (files still arriving) → processing (photos being read in the background) → ready | failed.
+    status: Mapped[str] = mapped_column(
+        Enum(*DOCUMENT_STATUSES, name="document_status"), nullable=False, default="ready", server_default="ready"
+    )
+    progress: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=100, server_default="100")
+    error_message: Mapped[str | None] = mapped_column(String(500))
+    #: The files it was made from, in page order: [{"filename", "kind": "pdf"|"pptx"|"photo", "pageStart", "pageEnd"}].
+    #: Photos waiting to be read also carry "pending": true and "file" (path under MEDIA_DIR).
+    parts: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
 
     chunks: Mapped[list["DocumentChunk"]] = relationship(
         back_populates="document", cascade="all, delete-orphan", passive_deletes=True, order_by="DocumentChunk.chunk_index"
@@ -446,6 +461,8 @@ class ChatMessage(OwnedMixin, TimestampMixin, Base):
     content: Mapped[str] = mapped_column(LongText, nullable=False)
     #: Pages the answer drew on, e.g. [5, 6].
     pages: Mapped[list[int]] = mapped_column(JSON, nullable=False, default=list)
+    #: Web pages the tutor looked up for this answer: [{"title", "url"}].
+    sources: Mapped[list[dict[str, str]] | None] = mapped_column(JSON)
 
     guide: Mapped[StudyGuide] = relationship(back_populates="messages")
 

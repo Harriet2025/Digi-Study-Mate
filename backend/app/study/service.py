@@ -46,7 +46,7 @@ def _set_summary(qs: DefenseQuestionSet) -> dict:
 
 
 def library(db: Session) -> dict:
-    documents = list(db.scalars(select(Document).order_by(Document.created_at.desc())))
+    documents = list(db.scalars(select(Document).where(Document.status != "uploading").order_by(Document.created_at.desc())))
     episodes_by_doc: dict[str | None, list[Episode]] = defaultdict(list)
     for ep in db.scalars(select(Episode).order_by(Episode.created_at.desc())):
         episodes_by_doc[ep.document_id].append(ep)
@@ -77,6 +77,9 @@ def library(db: Session) -> dict:
                 "filename": d.filename,
                 "sourceType": d.source_type,
                 "pageCount": d.page_count,
+                "status": d.status,
+                "progress": d.progress,
+                "error": d.error_message,
                 "createdAt": d.created_at.isoformat(),
                 "guides": [guide_summary(g) for g in guides_by_doc.get(d.id, [])],
                 "episodes": [episode_summary(e) for e in episodes_by_doc.get(d.id, [])],

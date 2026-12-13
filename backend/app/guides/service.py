@@ -13,12 +13,15 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
-from ..ai.groq import groq_json, groq_text
+from ..ai.groq import groq_json, groq_search_answer, groq_text
 from ..ai.script import LANGUAGES
 from ..config import get_settings
 from ..db import get_engine
+from ..episodes.service import STAGE_LABELS as EPISODE_STAGES
 from ..errors import AppError
-from ..ingestion.service import load_document_text
+from ..ingestion.service import load_document_text, unit_label
+from ..ingestion.uploads import ensure_usable, restart_waiting, wait_until_ready
+from ..stages import counted, stage_label
 from ..models import (
     ChatMessage,
     Document,
@@ -33,7 +36,7 @@ from ..models import (
     StudyGuide,
     new_uuid,
 )
-from .prompts import CHAT_SYSTEM_PROMPT, LESSON_SYSTEM_PROMPT, LEVEL_NOTES, PRACTICE_SYSTEM_PROMPT
+from .prompts import CHAT_SYSTEM_PROMPT, CONDENSE_SYSTEM_PROMPT, LESSON_SYSTEM_PROMPT, LEVEL_NOTES, PRACTICE_SYSTEM_PROMPT
 
 logger = logging.getLogger("study_mate.guides")
 
@@ -114,6 +117,7 @@ def queue_guide(
     document = db.get(Document, document_id)
     if document is None:
         raise AppError("NOT_FOUND", 404, "That document doesn't exist.")
+    ensure_usable(document)
     if language not in LANGUAGES or level not in LEVEL_NOTES:
         raise AppError("INVALID_REQUEST", 400, "Unsupported level or language.")
     guide = StudyGuide(
@@ -159,8 +163,10 @@ def _run(db: Session, guide_id: str) -> None:
         guide.status, guide.stage, guide.progress = "processing", stage, progress
         db.commit()
 
+    wait_until_ready(db, guide.document_id, lambda done, total: set_stage(counted("photos", done, total), 2))
     set_stage("reading", 5)
     _, material = load_document_text(db, guide.document_id, guide.page_start, guide.page_end)
+    material = condense_to_fit(material, lesson_input_budget(), lambda done, total: set_stage(counted("condensing", done, total), 6 + 8 * done // total))
 
     set_stage("writing", 15)
     lesson = groq_json(
@@ -206,6 +212,68 @@ def _run(db: Session, guide_id: str) -> None:
 
     guide.status, guide.stage, guide.progress = "ready", "done", 100
     db.commit()
+
+
+# --- Long notes: worked through in parts that fit the AI plan, then taught as one lesson ------------------------
+
+#: Output the lesson call needs (JSON with 4–7 sections); what's left of the per-minute allowance is for the notes.
+LESSON_OUTPUT_TOKENS = 4_500
+CONDENSE_OUTPUT_TOKENS = 2_500
+CHARS_PER_TOKEN = 4.5
+#: Without a per-minute limit, still stay well inside the model's context window.
+UNLIMITED_INPUT_CHARS = 250_000
+
+
+def lesson_input_budget() -> int:
+    """How many characters of notes one lesson request can carry on this Groq plan."""
+    limit = get_settings().groq_tpm_limit
+    if not limit:
+        return UNLIMITED_INPUT_CHARS
+    return max(6_000, int((limit - LESSON_OUTPUT_TOKENS - 400) * CHARS_PER_TOKEN))
+
+
+def _part_budget() -> int:
+    limit = get_settings().groq_tpm_limit
+    if not limit:
+        return 60_000
+    return max(6_000, int((limit - CONDENSE_OUTPUT_TOKENS - 500) * CHARS_PER_TOKEN))
+
+
+def _split_material(material: str, size: int) -> list[str]:
+    """Splits at page markers and file headers, never inside a page unless one page is too big on its own."""
+    pieces = re.split(r"\n\n(?=\[(?:Page|Slide|Photo)s? |=== From )", material)
+    parts: list[str] = []
+    current = ""
+    for piece in pieces:
+        while len(piece) > size:  # a single huge page
+            parts.append(piece[:size])
+            piece = piece[size:]
+        if current and len(current) + len(piece) + 2 > size:
+            parts.append(current)
+            current = piece
+        else:
+            current = f"{current}\n\n{piece}" if current else piece
+    if current:
+        parts.append(current)
+    return parts
+
+
+def condense_to_fit(material: str, budget: int, on_progress=lambda done, total: None, *, max_rounds: int = 3) -> str:
+    """Long notes (several PDFs, many photos) are turned into compact study notes, part by part, until they fit.
+
+    Keeps the page markers so the lesson can still say where things come from. On the free tier each part takes
+    about a minute (the per-minute allowance has to refill), so this is slow there but works for any length.
+    """
+    rounds = 0
+    while len(material) > budget and rounds < max_rounds:
+        parts = _split_material(material, _part_budget())
+        notes = []
+        for i, part in enumerate(parts):
+            on_progress(i + 1, len(parts))
+            notes.append(groq_text(CONDENSE_SYSTEM_PROMPT, f"<material>\n{part}\n</material>", max_tokens=CONDENSE_OUTPUT_TOKENS, effort="low"))
+        material = "\n\n".join(n for n in notes if n)
+        rounds += 1
+    return material[:budget]
 
 
 def _lesson_request(guide: StudyGuide, material: str) -> str:
@@ -399,7 +467,7 @@ def guide_summary(guide: StudyGuide) -> dict:
         "title": guide.title,
         "status": guide.status,
         "stage": guide.stage,
-        "stageLabel": STAGE_LABELS.get(guide.stage, guide.stage),
+        "stageLabel": stage_label(STAGE_LABELS, guide.stage),
         "progress": guide.progress,
         "error": guide.error_message,
         "level": guide.level,
@@ -456,11 +524,11 @@ def guide_detail(db: Session, guide: StudyGuide) -> dict:
             for r in guide.resources
         ],
         "messages": [
-            {"id": m.id, "role": m.role, "content": m.content, "pages": m.pages, "createdAt": m.created_at.isoformat()}
+            _message_json(m)
             for m in guide.messages
         ],
         "audio": (
-            {"scriptId": episode.id, "status": episode.status, "progress": episode.progress, "stageLabel": episode.stage}
+            {"scriptId": episode.id, "status": episode.status, "progress": episode.progress, "stageLabel": stage_label(EPISODE_STAGES, episode.stage)}
             if episode
             else None
         ),
@@ -482,9 +550,10 @@ def delete_guide(db: Session, guide_id: str) -> None:
 
 
 def fail_interrupted_guides(db: Session) -> int:
+    restart_waiting(db, StudyGuide, run_guide_job)
     result = db.execute(
         update(StudyGuide)
-        .where(StudyGuide.status.in_(("queued", "processing")))
+        .where(StudyGuide.status.in_(("queued", "processing")), StudyGuide.stage.not_like("photos:%"))
         .values(status="failed", stage="failed", error_message="Interrupted by a server restart. Please create it again.")
     )
     db.commit()
@@ -583,6 +652,63 @@ def retrieve(chunks: list[DocumentChunk], query: str, k: int = CONTEXT_CHUNKS) -
     return sorted(best, key=lambda c: c.chunk_index)
 
 
+def _message_json(m: ChatMessage) -> dict:
+    return {
+        "id": m.id,
+        "role": m.role,
+        "content": m.content,
+        "pages": m.pages,
+        "sources": m.sources or [],
+        "createdAt": m.created_at.isoformat(),
+    }
+
+
+_ASKS_TO_SEARCH = re.compile(
+    r"\b(look (it |this |that )?up|search|google|research|find (me )?(sources|articles|resources|links|videos|papers)|"
+    r"sources?|references?|latest|recent|current|news|today|this year|statistics|stats)\b",
+    re.I,
+)
+_ASKS_FOR_TABLE = re.compile(r"\btables?\b|\btabular\b|\btabulate\b", re.I)
+_REFUSES_TABLE = re.compile(r"\b(no|not|without|don'?t|do not|never|avoid|stop)\b[^.?!\n]{0,40}\b(tables?|tabular)\b", re.I)
+
+
+def wants_table(student_messages: list[str]) -> bool:
+    """True only if the student's latest request about tables asks for one ("no tables" anywhere later wins)."""
+    for text in reversed(student_messages):
+        if _REFUSES_TABLE.search(text):
+            return False
+        if _ASKS_FOR_TABLE.search(text):
+            return True
+    return False
+
+
+_TABLE_ROW = re.compile(r"^\s*\|.*\|\s*$")
+_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+
+
+def tables_to_lists(markdown: str) -> str:
+    """Rewrites Markdown tables as bullet points ("**First cell**: Header: value; Header: value")."""
+    lines, out, i = markdown.split("\n"), [], 0
+    while i < len(lines):
+        if i + 1 < len(lines) and _TABLE_ROW.match(lines[i]) and _TABLE_RULE.match(lines[i + 1]):
+            cells = lambda row: [c.strip() for c in row.strip().strip("|").split("|")]  # noqa: E731
+            headers = cells(lines[i])
+            i += 2
+            while i < len(lines) and _TABLE_ROW.match(lines[i]):
+                row = cells(lines[i])
+                first, rest = (row[0] if row else ""), row[1:]
+                details = "; ".join(f"{h}: {v}" if h else v for h, v in zip(headers[1:], rest) if v)
+                if first.startswith("**") and first.endswith("**") and first.count("**") == 2:
+                    first = first[2:-2].strip()  # already bold
+                label = first if "**" in first else f"**{first}**"  # partly bold: leave it as written
+                out.append(f"- {label}" + (f": {details}" if details else "") if first else f"- {details}")
+                i += 1
+            continue
+        out.append(lines[i])
+        i += 1
+    return "\n".join(out)
+
+
 def chat(db: Session, guide_id: str, message: str) -> dict:
     guide = get_guide(db, guide_id)
     message = message.strip()
@@ -602,32 +728,49 @@ def chat(db: Session, guide_id: str, message: str) -> dict:
     context = retrieve(chunks, query)
     pages = sorted({p for c in context for p in range(c.page_start, c.page_end + 1)})
 
-    unit = "Slide" if document and document.source_type == "pptx" else "Page"
+    unit = unit_label(document) if document else "Page"
     excerpts = "\n\n".join(
         f"[{unit} {c.page_start}{'' if c.page_start == c.page_end else f'–{c.page_end}'}]\n{c.content}" for c in context
     )
-    conversation = "\n".join(f"{'Student' if m.role == 'user' else 'Tutor'}: {m.content[:1500]}" for m in history)
+    conversation = "\n".join(f"{'Student' if m.role == 'user' else 'Tutor'}: {m.content[:1200]}" for m in history)
     language = LANGUAGES.get(guide.language, "English")
     user = "\n\n".join(
         part
         for part in [
             f"Lesson: {guide.title}. {LEVEL_NOTES[guide.level]}",
             None if guide.language == "en" else f"Answer in {language}.",
-            f"<material_excerpts>\n{excerpts or '(no text found)'}\n</material_excerpts>",
+            f"<note_excerpts>\n{excerpts or '(no text found)'}\n</note_excerpts>",
             f"<conversation_so_far>\n{conversation}\n</conversation_so_far>" if conversation else None,
             f"<student_question>\n{message}\n</student_question>",
         ]
         if part
     )
-    answer = groq_text(CHAT_SYSTEM_PROMPT, user, max_tokens=4_000, effort="low")
+    # With web search first; if that can't be done right now (busy, per-minute limit), answer from knowledge alone.
+    # A student who asks to look something up gets more patience while the per-minute allowance refills.
+    asked_to_search = bool(_ASKS_TO_SEARCH.search(message))
+    sources: list[dict[str, str]] = []
+    try:
+        answer, sources = groq_search_answer(CHAT_SYSTEM_PROMPT, user, max_tokens=3_000, effort="medium", attempts=3 if asked_to_search else 2)
+    except AppError as err:
+        logger.info("tutor answer without web search: %s", err)
+        answer = ""
+    if not answer:
+        sources = []
+        offline_note = (
+            "\n\n(Web search isn't available for this answer. Answer from what you know, and don't present names, dates, "
+            "figures or study results you're unsure of as checked facts.)"
+        )
+        answer = groq_text(CHAT_SYSTEM_PROMPT, user + offline_note, max_tokens=3_000, effort="medium")
+        if answer and asked_to_search:
+            answer += "\n\n_I couldn't search the web just now, so this answer is from what I already know. Ask again in a minute to have it looked up._"
     if not answer:
         raise AppError("ANSWER_FAILED", 502, "I couldn't come up with an answer. Please try asking again.")
+    # The model sometimes draws tables anyway; students asked for plain answers, so only keep them when requested.
+    if not wants_table([m.content for m in history if m.role == "user"] + [message]):
+        answer = tables_to_lists(answer)
 
     user_msg = ChatMessage(guide_id=guide.id, role="user", content=message, pages=[])
-    reply = ChatMessage(guide_id=guide.id, role="assistant", content=answer, pages=pages)
+    reply = ChatMessage(guide_id=guide.id, role="assistant", content=answer, pages=pages, sources=sources or None)
     db.add_all([user_msg, reply, StudyEvent(kind="chat", ref_id=guide.id, amount=1)])
     db.commit()
-    return {
-        "question": {"id": user_msg.id, "role": "user", "content": message, "pages": [], "createdAt": user_msg.created_at.isoformat()},
-        "answer": {"id": reply.id, "role": "assistant", "content": answer, "pages": pages, "createdAt": reply.created_at.isoformat()},
-    }
+    return {"question": _message_json(user_msg), "answer": _message_json(reply)}

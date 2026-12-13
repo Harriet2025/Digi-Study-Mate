@@ -7,7 +7,6 @@ from ..models import Document, DocumentChunk
 from .chunk import chunk_pages
 from .extract_pdf import extract_pdf
 from .extract_pptx import extract_pptx
-from .images import read_images
 from .types import ExtractedDocument, TextChunk, ValidatedUpload
 
 
@@ -29,15 +28,6 @@ def ingest_document(db: Session, upload: ValidatedUpload) -> tuple[Document, int
     """Stores the document and its chunks in one transaction. Returns the document and total tokens."""
     extracted, chunks = extract_and_chunk(upload)
     return _store(db, upload.filename, upload.mime_type, upload.source_type, len(upload.data), extracted, chunks)
-
-
-def ingest_photos(db: Session, title: str, images: list[bytes]) -> tuple[Document, int]:
-    """Photos of slides or notes: each photo is read with the vision model and becomes one page."""
-    extracted = read_images(images)
-    chunks = chunk_pages(extracted.pages)
-    if not chunks:
-        raise AppError("NO_TEXT_CONTENT", 422, "We couldn't read any text in those photos. Try clearer, closer pictures.")
-    return _store(db, title, "image/jpeg", "images", sum(len(i) for i in images), extracted, chunks)
 
 
 def _store(
@@ -73,8 +63,14 @@ def load_document_text(
     document = db.get(Document, document_id)
     if document is None:
         raise AppError("NOT_FOUND", 404, "That document doesn't exist.")
+    if document.status != "ready":
+        raise AppError(
+            "NOT_READY",
+            409,
+            "Your notes couldn't be read. Upload them again." if document.status == "failed" else "Your notes are still being read. Try again in a few minutes.",
+        )
 
-    unit = {"pptx": "Slide", "images": "Photo"}.get(document.source_type, "Page")
+    unit = unit_label(document)
     selected = [
         c
         for c in document.chunks
@@ -86,4 +82,19 @@ def load_document_text(
     def label(c: DocumentChunk) -> str:
         return f"[{unit} {c.page_start}]" if c.page_start == c.page_end else f"[{unit}s {c.page_start}–{c.page_end}]"
 
-    return document, "\n\n".join(f"{label(c)}\n{c.content}" for c in selected)
+    # Notes made from several files: say where each file starts, so the AI can connect and cite them.
+    parts = document.parts if len(document.parts or []) > 1 else []
+    blocks, current = [], None
+    for c in selected:
+        part = next((p for p in parts if p["pageStart"] <= c.page_start <= p["pageEnd"]), None)
+        if part is not None and part is not current:
+            name = "Photos of slides or notes" if part["kind"] == "photo" else part["filename"]
+            blocks.append(f"=== From {name} ({unit.lower()}s {part['pageStart']}–{part['pageEnd']}) ===")
+            current = part
+        blocks.append(f"{label(c)}\n{c.content}")
+    return document, "\n\n".join(blocks)
+
+
+def unit_label(document: Document) -> str:
+    """What one page of these notes is called in markers the AI cites: Page, Slide or Photo."""
+    return {"pptx": "Slide", "images": "Photo"}.get(document.source_type, "Page")

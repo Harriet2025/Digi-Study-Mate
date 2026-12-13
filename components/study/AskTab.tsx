@@ -13,7 +13,7 @@ const SUGGESTIONS = [
   "What's most likely to come up in an exam?",
 ];
 
-/** Chat with a tutor that answers from the student's own pages and cites them. */
+/** Chat with a tutor that explains beyond the student's notes (and searches the web), following how they ask to be answered. */
 /** `onAnswered` keeps the conversation in the parent, so it is still there after switching tabs and back. */
 export default function AskTab({ guide, onAnswered }: { guide: GuideDetail; onAnswered?: (question: ChatMessage, answer: ChatMessage) => void }) {
   const [messages, setMessages] = useState<ChatMessage[]>(guide.messages);
@@ -33,7 +33,7 @@ export default function AskTab({ guide, onAnswered }: { guide: GuideDetail; onAn
     setSending(true);
     setError(null);
     setDraft("");
-    const pending: ChatMessage = { id: -Date.now(), role: "user", content: message, pages: [], createdAt: new Date().toISOString() };
+    const pending: ChatMessage = { id: -Date.now(), role: "user", content: message, pages: [], sources: [], createdAt: new Date().toISOString() };
     setMessages((m) => [...m, pending]);
     try {
       const { question, answer } = await api.askTutor(guide.guideId, message);
@@ -55,8 +55,8 @@ export default function AskTab({ guide, onAnswered }: { guide: GuideDetail; onAn
           <p className="text-xs font-semibold tracking-[0.16em] text-brand-soft uppercase">Your tutor</p>
           <h2 className="mt-2 font-display text-2xl font-semibold">Ask anything about “{guide.title}”</h2>
           <p className="mt-2 text-canvas/75">
-            Answers come from your own pages, with page references, so you can check them. Ask for simpler explanations, examples,
-            diagrams, or to be quizzed.
+            Your tutor explains things fully, in its own words, going beyond your notes, and looks things up online when that
+            helps. Say how you want it: simpler, shorter, step by step, with examples, or no tables.
           </p>
         </div>
       )}
@@ -76,8 +76,23 @@ export default function AskTab({ guide, onAnswered }: { guide: GuideDetail; onAn
                 <Markdown>{m.content}</Markdown>
                 {m.pages.length > 0 && (
                   <p className="mt-3 text-xs text-subtle">
-                    From your notes: {m.pages.map((p) => `${unit} ${p}`).join(", ")}
+                    Related pages in your notes: {m.pages.map((p) => `${unit} ${p}`).join(", ")}
                   </p>
+                )}
+                {(m.sources ?? []).length > 0 && (
+                  <div className="mt-2 text-xs text-subtle">
+                    <p>Looked up online:</p>
+                    <ol className="mt-1 space-y-0.5">
+                      {m.sources.map((s, i) => (
+                        <li key={s.url} className="truncate">
+                          {i + 1}.{" "}
+                          <a href={s.url} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-deep underline-offset-4 hover:underline">
+                            {s.title}
+                          </a>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
                 )}
               </div>
             </div>
@@ -88,7 +103,7 @@ export default function AskTab({ guide, onAnswered }: { guide: GuideDetail; onAn
             <span className="grid size-9 place-items-center rounded-full bg-brand-soft text-brand-deep">
               <Spinner className="size-4" />
             </span>
-            Looking through your notes…
+            Thinking it through…
           </div>
         )}
         <div ref={endRef} />

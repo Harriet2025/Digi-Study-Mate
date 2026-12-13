@@ -13,7 +13,7 @@ from sqlalchemy.schema import CreateColumn
 
 from . import models  # noqa: F401  (registers the tables)
 from .db import Base
-from .models import STUDY_EVENT_KINDS
+from .models import SOURCE_TYPES, STUDY_EVENT_KINDS
 
 logger = logging.getLogger("study_mate.schema")
 
@@ -65,9 +65,10 @@ def _mysql_column_changes(conn, inspector) -> list[str]:
         changes.append("flashcards.episode_id nullable")
 
     source = next(c for c in inspector.get_columns("documents") if c["name"] == "source_type")
-    if "images" not in set(getattr(source["type"], "enums", ()) or ()):
-        # Photos of slides are stored as their own kind of document.
-        conn.execute(text("ALTER TABLE documents MODIFY source_type ENUM('pdf', 'pptx', 'images') NOT NULL"))
+    if not set(SOURCE_TYPES) <= set(getattr(source["type"], "enums", ()) or ()):
+        # Photos of slides, and several files combined into one set of notes, are their own kinds of document.
+        values = ", ".join(f"'{v}'" for v in SOURCE_TYPES)
+        conn.execute(text(f"ALTER TABLE documents MODIFY source_type ENUM({values}) NOT NULL"))
         changes.append("documents.source_type values")
 
     kind = next(c for c in inspector.get_columns("study_events") if c["name"] == "kind")

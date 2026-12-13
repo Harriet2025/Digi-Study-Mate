@@ -133,9 +133,8 @@ def test_new_visitors_must_create_an_account_to_upload(client, make_guest):
     assert anon.post("/api/upload", files={"file": ("sample.pdf", _pdf(), "application/pdf")}).status_code == 401
 
     guest, _ = make_guest()
-    for path, files in (("/api/upload", {"file": ("sample.pdf", _pdf(), "application/pdf")}), ("/api/upload/photos", {"photos": ("a.jpg", b"x", "image/jpeg")})):
-        r = guest.post(path, files=files)
-        assert r.status_code == 403 and r.json()["error"]["code"] == "SIGN_UP_REQUIRED", path
+    for r in (guest.post("/api/upload", files={"file": ("sample.pdf", _pdf(), "application/pdf")}), guest.post("/api/uploads", json={})):
+        assert r.status_code == 403 and r.json()["error"]["code"] == "SIGN_UP_REQUIRED"
     assert client.post("/api/upload", files={"file": ("sample.pdf", _pdf(), "application/pdf")}).status_code == 201
 
 

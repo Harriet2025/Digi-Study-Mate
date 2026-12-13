@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from typing import Any, Literal, TypeVar
 
 import httpx
@@ -166,7 +167,68 @@ def groq_json(system: str, user: str, model: type[M], *, name: str, max_tokens: 
         raise AppError("INVALID_OUTPUT", 502, "The AI's response was incomplete. Please try again.", detail=repr(err)) from err
 
 
-def groq_read_image(jpeg: bytes, prompt: str, *, max_tokens: int = 2_500) -> str:
+#: Citation markers gpt-oss writes after using its browser: 【3†L9-L19】 = lines 9–19 of browser page (cursor) 3.
+_CITATION = re.compile(r"\s?【(\d+)†[^】]*】")
+_PAGE_URL = re.compile(r"^L\d+: URL: (https?://\S+)\s*$", re.M)
+_PAGE_TITLE = re.compile(r"^L\d+: URL: \S+\s*\nL\d+: (.+)$", re.M)
+
+
+def _browser_pages(executed_tools: list[dict]) -> dict[int, dict[str, str]]:
+    """The web pages the model opened, by browser cursor: {cursor: {"title", "url"}}. Search-result listings are skipped."""
+    pages: dict[int, dict[str, str]] = {}
+    for position, tool in enumerate(executed_tools or []):
+        output = str(tool.get("output") or "")
+        url = _PAGE_URL.search(output)
+        if not url or "search?" in url.group(1):
+            continue
+        title = _PAGE_TITLE.search(output)
+        name = (title.group(1).strip() if title else "") or url.group(1).split("/")[2]
+        cursor = tool.get("index") if isinstance(tool.get("index"), int) else position
+        pages[cursor] = {"title": name.replace("\\|", "|")[:200], "url": url.group(1)[:600]}
+    return pages
+
+
+def link_citations(content: str, executed_tools: list[dict]) -> tuple[str, list[dict[str, str]]]:
+    """Turns the model's 【n†…】 markers into numbered Markdown links and lists the pages actually cited."""
+    pages = _browser_pages(executed_tools)
+    sources: list[dict[str, str]] = []
+
+    def replace(match: re.Match) -> str:
+        cursor = int(match.group(1))
+        # The model's cursor numbers are sometimes one behind the page it opened; with a single page, it's that one.
+        page = pages.get(cursor) or pages.get(cursor + 1) or (next(iter(pages.values())) if len(pages) == 1 else None)
+        if page is None:
+            return ""
+        if page not in sources:
+            sources.append(page)
+        return f" [[{sources.index(page) + 1}]]({page['url']})"
+
+    return _CITATION.sub(replace, content).strip(), sources
+
+
+def groq_search_answer(
+    system: str, user: str, *, max_tokens: int = 3_000, effort: Effort = "low", attempts: int = 2
+) -> tuple[str, list[dict[str, str]]]:
+    """An answer from gpt-oss with its built-in web search available (it decides whether to search).
+
+    Returns the answer (citations as numbered links) and the web pages it cited.
+    """
+    body: dict[str, Any] = {
+        "model": get_settings().groq_model,
+        "messages": [{"role": "system", "content": system + SPELLING_NOTE}, {"role": "user", "content": user}],
+        "tools": [{"type": "browser_search"}],
+        "max_completion_tokens": max_tokens,
+        "reasoning_effort": effort,
+    }
+    data = with_retry(lambda: _post("/chat/completions", json=body), attempts=attempts, max_delay=40.0).json()
+    choice = (data.get("choices") or [None])[0]
+    if not choice or choice.get("finish_reason") == "length":
+        raise AppError("TRUNCATED", 502, "The AI's response was cut off.")
+    message = choice.get("message") or {}
+    return link_citations(message.get("content") or "", message.get("executed_tools") or [])
+
+
+def groq_read_image(jpeg: bytes, prompt: str, *, max_tokens: int = 1_500, attempts: int = 4) -> str:
     """Reads one image (e.g. a photo of a slide) with the vision model and returns its text."""
     import base64
 
@@ -183,7 +245,7 @@ def groq_read_image(jpeg: bytes, prompt: str, *, max_tokens: int = 2_500) -> str
         ],
         "max_completion_tokens": max_tokens,
     }
-    data = with_retry(lambda: _post("/chat/completions", json=body)).json()
+    data = with_retry(lambda: _post("/chat/completions", json=body), attempts=attempts, max_delay=60.0).json()
     choice = (data.get("choices") or [None])[0]
     text = ((choice or {}).get("message") or {}).get("content") or ""
     # Some models think out loud first; keep only the answer.

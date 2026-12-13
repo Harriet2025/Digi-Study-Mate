@@ -18,6 +18,8 @@ from ..db import get_engine
 from ..errors import AppError
 from ..flashcards.service import build_deck, checkpoint_cards
 from ..ingestion.service import load_document_text
+from ..ingestion.uploads import ensure_usable, restart_waiting, wait_until_ready
+from ..stages import counted, stage_label
 from ..models import Document, Episode, EpisodeSegment, Flashcard, ListeningProgress, StudyEvent, new_uuid
 from ..tts import elevenlabs
 from ..tts.audio import episode_dir, join_episode, render_episode_audio
@@ -54,6 +56,7 @@ def queue_episode(
     document = db.get(Document, document_id)
     if document is None:
         raise AppError("NOT_FOUND", 404, "That document doesn't exist.")
+    ensure_usable(document)
     if language not in LANGUAGES:
         raise AppError("INVALID_REQUEST", 400, "Unsupported language.")
     if page_start and page_start > document.page_count:
@@ -109,6 +112,7 @@ def _run(db: Session, episode_id: str) -> None:
         episode.status, episode.stage, episode.progress = "processing", stage, progress
         db.commit()
 
+    wait_until_ready(db, episode.document_id, lambda done, total: set_stage(counted("photos", done, total), 2))
     set_stage("reading", 5)
     _, material = load_document_text(db, episode.document_id, episode.page_start, episode.page_end)
 
@@ -157,9 +161,10 @@ def _run(db: Session, episode_id: str) -> None:
 
 def fail_interrupted_jobs(db: Session) -> int:
     """At startup: jobs that were running when the server stopped will never finish."""
+    restart_waiting(db, Episode, run_episode_job)
     result = db.execute(
         update(Episode)
-        .where(Episode.status.in_(("queued", "processing")))
+        .where(Episode.status.in_(("queued", "processing")), Episode.stage.not_like("photos:%"))
         .values(status="failed", stage="failed", error_message="Interrupted by a server restart. Please create it again.")
     )
     db.commit()
@@ -184,7 +189,7 @@ def episode_summary(episode: Episode) -> dict:
         "title": episode.title,
         "status": episode.status,
         "stage": episode.stage,
-        "stageLabel": STAGE_LABELS.get(episode.stage, episode.stage),
+        "stageLabel": stage_label(STAGE_LABELS, episode.stage),
         "progress": episode.progress,
         "error": episode.error_message,
         "style": episode.style,

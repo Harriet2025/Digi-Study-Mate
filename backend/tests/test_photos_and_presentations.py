@@ -29,23 +29,34 @@ def _photo(color=(240, 240, 240), size=(2400, 1800), fmt="PNG") -> bytes:
     return buf.getvalue()
 
 
-def test_upload_photos_of_slides(client):
+def test_upload_photos_of_slides(client, monkeypatch):
+    from app.ingestion import uploads
+
     read_calls.clear()
+    monkeypatch.setattr(uploads, "groq_read_image", lambda jpeg, prompt, **kw: images_fake(jpeg, prompt))
+    doc_id = client.post("/api/uploads", json={"title": "BIO lecture photos"}).json()["documentId"]
     files = [("photos", (f"slide{i}.png", _photo(), "image/png")) for i in range(3)]
-    r = client.post("/api/upload/photos", data={"title": "BIO lecture photos"}, files=files)
-    assert r.status_code == 201, r.text
-    doc = r.json()
-    assert doc["sourceType"] == "images" and doc["pageCount"] == 3 and doc["filename"] == "BIO lecture photos"
-    assert len(read_calls) == 3 and max(read_calls) < 400_000  # shrunk before sending
+    assert client.post(f"/api/uploads/{doc_id}/photos", files=files).status_code == 200
+    doc = client.post(f"/api/uploads/{doc_id}/finish").json()
+    doc = client.get(f"/api/documents/{doc_id}").json()  # read in the background
+    assert doc["status"] == "ready" and doc["sourceType"] == "images" and doc["pageCount"] == 3 and doc["filename"] == "BIO lecture photos"
+    assert len(read_calls) == 3 and max(read_calls) < 300_000  # shrunk before sending
 
     # A study space can be made from the photos like any other document.
-    gid = client.post("/api/guides", json={"documentId": doc["documentId"]}).json()["guideId"]
+    gid = client.post("/api/guides", json={"documentId": doc_id}).json()["guideId"]
     assert client.get(f"/api/guides/{gid}").json()["status"] == "ready"
 
-    bad = client.post("/api/upload/photos", files=[("photos", ("x.png", b"not an image", "image/png"))])
+    other = client.post("/api/uploads", json={}).json()["documentId"]
+    bad = client.post(f"/api/uploads/{other}/photos", files=[("photos", ("x.png", b"not an image", "image/png"))])
     assert bad.status_code == 415
-    too_many = client.post("/api/upload/photos", files=[("photos", (f"{i}.png", _photo(size=(10, 10)), "image/png")) for i in range(21)])
+    too_many = client.post(f"/api/uploads/{other}/photos", files=[("photos", (f"{i}.png", _photo(size=(10, 10)), "image/png")) for i in range(11)])
     assert too_many.status_code == 400
+
+
+def images_fake(jpeg: bytes, prompt: str) -> str:
+    read_calls.append(len(jpeg))
+    assert jpeg[:2] == b"\xff\xd8"  # converted to JPEG before sending
+    return "Lecture 4: Glycolysis\n- Glucose splits into two pyruvate\n- Net gain of 2 ATP"
 
 
 def test_presentation_from_just_a_topic(client):

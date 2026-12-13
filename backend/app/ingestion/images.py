@@ -1,18 +1,15 @@
 """Photos of slides or notes: straighten, shrink, then read the text with the vision model."""
 
 import io
-from concurrent.futures import ThreadPoolExecutor
-
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from ..ai.groq import groq_read_image
 from ..errors import AppError
-from .types import ExtractedDocument, ExtractedPage
 
 IMAGE_EXTENSIONS = ("jpg", "jpeg", "png", "webp")
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
-MAX_IMAGES = 20
-LONGEST_SIDE = 1600
+#: Slide text stays sharp at 1280px, and the vision model uses about a third fewer tokens than at 1600px.
+LONGEST_SIDE = 1280
 
 READ_PROMPT = (
     "This is a photo of a university lecture slide, handout or notes page. Transcribe all the readable text "
@@ -41,23 +38,10 @@ def prepare_image(data: bytes) -> bytes:
         raise AppError("UNSUPPORTED_FILE_TYPE", 415, "One of the files isn't a photo we can read (use JPG, PNG or WebP).") from err
 
 
-def _clean(text: str) -> str:
+def clean_reading(text: str) -> str:
     return "" if text.strip().upper() == "EMPTY" else text
 
 
 def read_image(data: bytes) -> str:
     """Text of one photo (used for presentation resources)."""
-    return _clean(groq_read_image(prepare_image(data), READ_PROMPT))
-
-
-def read_images(images: list[bytes]) -> ExtractedDocument:
-    """Reads up to MAX_IMAGES photos (three at a time); each photo becomes one page."""
-    if not images:
-        raise AppError("EMPTY_FILE", 400, "Choose at least one photo.")
-    if len(images) > MAX_IMAGES:
-        raise AppError("TOO_MANY_FILES", 400, f"Upload up to {MAX_IMAGES} photos at a time.")
-    prepared = [prepare_image(d) for d in images]  # fail fast on a bad file before calling the AI
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        texts = list(pool.map(lambda jpeg: groq_read_image(jpeg, READ_PROMPT), prepared))
-    pages = [ExtractedPage(number=i + 1, text=_clean(t)) for i, t in enumerate(texts)]
-    return ExtractedDocument(source_type="images", page_count=len(pages), pages=pages)
+    return clean_reading(groq_read_image(prepare_image(data), READ_PROMPT))

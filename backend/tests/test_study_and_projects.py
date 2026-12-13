@@ -180,7 +180,7 @@ def test_study_space_flow(client):
     r = client.post(f"/api/guides/{guide_id}/chat", json={"message": "What does glycolysis produce?"})
     assert r.status_code == 200, r.text
     assert r.json()["answer"]["content"].startswith("A **DBMS**") and r.json()["answer"]["pages"]
-    assert "<material_excerpts>" in captured_chat_prompts[-1] and "[Page" in captured_chat_prompts[-1]
+    assert "<note_excerpts>" in captured_chat_prompts[-1] and "[Page" in captured_chat_prompts[-1]
     assert len(client.get(f"/api/guides/{guide_id}").json()["messages"]) == 2
 
     # Flashcards for the study space appear in the shared review queue.

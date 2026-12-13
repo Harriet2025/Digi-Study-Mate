@@ -84,7 +84,9 @@ export default function LessonBuilding({ initial }: { initial: EpisodeManifest }
               >
                 {state === "done" ? "✓" : state === "current" ? <Spinner className="size-3.5" /> : i + 1}
               </span>
-              <span className={state === "todo" ? "text-subtle" : "font-medium"}>{stage.label}</span>
+              <span className={state === "todo" ? "text-subtle" : "font-medium"}>
+                {i === currentIndex && episode.stage.includes(":") ? episode.stageLabel : stage.label}
+              </span>
             </li>
           );
         })}

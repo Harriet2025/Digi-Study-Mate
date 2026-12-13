@@ -60,6 +60,7 @@ export default function LibraryView() {
   // While any lesson is still being made, refresh every few seconds.
   const building = data?.documents.some(
     (d) =>
+      d.status === "processing" ||
       d.episodes.some((e) => e.status === "queued" || e.status === "processing") ||
       d.guides.some((g) => g.status === "queued" || g.status === "processing"),
   );
@@ -347,7 +348,7 @@ function DocumentCover({ type, pages }: { type: string; pages: number }) {
     >
       <span className="absolute top-0 right-0 size-4 rounded-bl-md bg-white/25" />
       <span className="text-center leading-tight">
-        <span className="block text-[11px] font-bold tracking-wide uppercase">{type === "images" ? "Photos" : type}</span>
+        <span className="block text-[11px] font-bold tracking-wide uppercase">{type === "images" ? "Photos" : type === "combined" ? "Multi" : type}</span>
         <span className="block text-[10px] text-white/70">{pages} pp</span>
       </span>
     </span>
@@ -357,6 +358,16 @@ function DocumentCover({ type, pages }: { type: string; pages: number }) {
 function DocumentCard({ doc, onChanged }: { doc: Doc; onChanged: () => void }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const retry = async () => {
+    setError(null);
+    try {
+      await api.retryDocument(doc.documentId);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't try again. Please upload the photos again.");
+    }
+  };
 
   const remove = async () => {
     if (!window.confirm(`Delete "${doc.filename}" and all its lessons, flashcards and practice sets? This can't be undone.`)) return;
@@ -379,7 +390,9 @@ function DocumentCard({ doc, onChanged }: { doc: Doc; onChanged: () => void }) {
             <h3 className="truncate font-display text-xl font-bold">{doc.filename.replace(/\.(pdf|pptx)$/i, "")}</h3>
             <p className="text-sm text-subtle">
               {doc.pageCount} {unitOf(doc.sourceType)}s · added {timeAgo(doc.createdAt)}
+              {doc.status === "processing" && ` · reading photos (${doc.progress}%)`}
             </p>
+            {doc.status === "processing" && <ProgressBar value={doc.progress} className="mt-2 max-w-48" />}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -405,6 +418,11 @@ function DocumentCard({ doc, onChanged }: { doc: Doc; onChanged: () => void }) {
       {error && (
         <div className="px-5 pb-4 sm:px-7">
           <ErrorNote>{error}</ErrorNote>
+        </div>
+      )}
+      {doc.status === "failed" && (
+        <div className="px-5 pb-4 sm:px-7">
+          <ErrorNote onRetry={retry}>{doc.error ?? "These notes couldn't be read."}</ErrorNote>
         </div>
       )}
 

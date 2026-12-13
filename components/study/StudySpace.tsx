@@ -171,13 +171,16 @@ function Building({ guide }: { guide: GuideDetail }) {
               >
                 {state === "done" ? "✓" : state === "current" ? <Spinner className="size-3.5" /> : i + 1}
               </span>
-              <span className={state === "todo" ? "text-subtle" : "font-medium"}>{stage.label}</span>
+              <span className={state === "todo" ? "text-subtle" : "font-medium"}>
+                {/* Counted stages ("Reading your photos (12 of 50)") replace the first step's label while they run. */}
+                {i === current && guide.stage.includes(":") ? guide.stageLabel : stage.label}
+              </span>
             </li>
           );
         })}
       </ol>
       <p className="mt-8 rounded-2xl bg-muted px-4 py-3 text-sm text-subtle">
-        This usually takes one to two minutes (a little longer on the free AI plan). You can leave this page; your study space will be
+        This usually takes one to two minutes, and longer for lots of photos or long notes. You can leave this page; your study space will be
         waiting in your <Link href="/library" className="font-medium text-brand-deep hover:underline">library</Link>.
       </p>
     </Card>

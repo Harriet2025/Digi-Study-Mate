@@ -48,6 +48,18 @@ def make_client(client):
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def no_real_ai_calls(monkeypatch):
+    """Any AI call a test hasn't faked fails like an unreachable service, instead of going to the internet."""
+    from app.ai import groq
+    from app.errors import AppError
+
+    def offline(path, **kwargs):
+        raise AppError("AI_FAILED", 502, "AI is offline in tests.", detail=path)
+
+    monkeypatch.setattr(groq, "_post", offline)
+
+
 @pytest.fixture
 def make_guest(client):
     """A free-trial guest left over from before trials were closed (new ones can't be started).

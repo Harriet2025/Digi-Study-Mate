@@ -15,13 +15,23 @@ export type LessonLevel = "beginner" | "intermediate" | "advanced";
 export type LessonLanguage = "en" | "fr" | "es" | "pt" | "de";
 export type EpisodeStatus = "queued" | "processing" | "ready" | "failed";
 
+export type DocumentStatus = "uploading" | "processing" | "ready" | "failed";
+
 export interface UploadedDocument {
   documentId: string;
   filename: string;
-  sourceType: "pdf" | "pptx" | "images";
+  /** "combined" = several files and/or photos as one set of notes. */
+  sourceType: "pdf" | "pptx" | "images" | "combined";
   pageCount: number;
   chunkCount?: number;
   totalTokens?: number;
+  /** "processing" while photos are read in the background (poll api.document until "ready"). */
+  status: DocumentStatus;
+  progress: number;
+  error: string | null;
+  parts?: { filename: string; kind: "pdf" | "pptx" | "photo"; pageStart: number; pageEnd: number }[];
+  photosRead?: number;
+  photoCount?: number;
   createdAt: string | null;
 }
 
@@ -219,6 +229,8 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   pages: number[];
+  /** Web pages the tutor looked up for this answer. */
+  sources: { title: string; url: string }[];
   createdAt: string;
 }
 
@@ -554,6 +566,8 @@ export const api = {
 
   document: (id: string) => request<UploadedDocument>(`/api/documents/${id}`),
   deleteDocument: (id: string) => request<void>(`/api/documents/${id}`, { method: "DELETE" }),
+  /** Carries on reading photos after a failure. */
+  retryDocument: (id: string) => request<UploadedDocument>(`/api/documents/${id}/retry`, { method: "POST" }),
 
   createEpisode: (body: {
     documentId: string;
@@ -660,6 +674,16 @@ export function unitOf(sourceType: UploadedDocument["sourceType"]): string {
   return sourceType === "pptx" ? "slide" : sourceType === "images" ? "photo" : "page";
 }
 
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+export const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
+export const MAX_FILES = 30;
+export const MAX_PHOTOS = 150;
+const PHOTOS_PER_REQUEST = 10;
+
+export function isPhoto(file: File): boolean {
+  return file.type.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+}
+
 /** Shrinks a phone photo to at most 1600px (JPEG) before upload, keeping it the right way up. */
 async function shrinkPhoto(file: File): Promise<Blob> {
   try {
@@ -676,23 +700,45 @@ async function shrinkPhoto(file: File): Promise<Blob> {
   }
 }
 
-/** Photos of slides or notes: each becomes a page (the AI reads the text). Progress covers shrinking + upload. */
-export async function uploadPhotos(files: File[], title: string, onProgress: (fraction: number) => void): Promise<UploadedDocument> {
-  const form = new FormData();
-  form.append("title", title);
-  for (let i = 0; i < files.length; i++) {
-    const blob = await shrinkPhoto(files[i]!);
-    form.append("photos", blob, files[i]!.name.replace(/\.[^.]+$/, "") + ".jpg");
-    onProgress(((i + 1) / files.length) * 0.3);
+/**
+ * Uploads any mix of PDFs, PowerPoints and photos as ONE set of notes, in the order given.
+ * Each PDF/PPTX is its own request and photos go ten at a time, so no request is large or slow.
+ * Photos are read by the AI after this returns (status "processing"); poll api.document for progress.
+ */
+export async function uploadNotes(
+  files: File[],
+  onProgress: (fraction: number, label: string) => void,
+): Promise<UploadedDocument> {
+  const doc = await request<UploadedDocument>("/api/uploads", json("POST", { title: "" }));
+  const steps: { files: File[]; photos: boolean }[] = [];
+  for (const file of files) {
+    const last = steps[steps.length - 1];
+    if (isPhoto(file) && last?.photos && last.files.length < PHOTOS_PER_REQUEST) last.files.push(file);
+    else steps.push({ files: [file], photos: isPhoto(file) });
   }
-  return sendUpload("/api/upload/photos", form, (f) => onProgress(0.3 + f * 0.7), "The photos couldn't be uploaded. Please try again.");
-}
-
-/** Uploads with progress events (fetch can't report upload progress). */
-export function uploadDocument(file: File, onProgress: (fraction: number) => void): Promise<UploadedDocument> {
-  const form = new FormData();
-  form.append("file", file);
-  return sendUpload("/api/upload", form, onProgress, "The upload failed. Please try again.");
+  const totalBytes = files.reduce((sum, f) => sum + f.size, 0) || 1;
+  let doneBytes = 0;
+  let photosDone = 0;
+  const photoTotal = files.filter(isPhoto).length;
+  for (const step of steps) {
+    const stepBytes = step.files.reduce((sum, f) => sum + f.size, 0);
+    const form = new FormData();
+    let label: string;
+    if (step.photos) {
+      label = `Uploading photos ${photosDone + 1}–${photosDone + step.files.length} of ${photoTotal}`;
+      onProgress(doneBytes / totalBytes, label);
+      for (const file of step.files) form.append("photos", await shrinkPhoto(file), file.name.replace(/\.[^.]+$/, "") + ".jpg");
+      photosDone += step.files.length;
+    } else {
+      label = `Uploading ${step.files[0]!.name}`;
+      form.append("file", step.files[0]!);
+    }
+    const url = `/api/uploads/${doc.documentId}/${step.photos ? "photos" : "file"}`;
+    await sendUpload(url, form, (f) => onProgress((doneBytes + f * stepBytes) / totalBytes, label), "The upload failed. Please try again.");
+    doneBytes += stepBytes;
+  }
+  onProgress(1, "Saving your notes");
+  return request<UploadedDocument>(`/api/uploads/${doc.documentId}/finish`, { method: "POST" });
 }
 
 /**

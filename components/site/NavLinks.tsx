@@ -40,19 +40,27 @@ export default function NavLinks() {
     <nav aria-label="Main" className="hidden items-center gap-1 text-sm font-medium lg:flex">
       {items.map((item) => {
         const active = isActive(pathname, item.href);
+        // The app has many sections: icons only, so the logo never gets squeezed. The name shows on hover or focus.
+        const iconOnly = items.length > 5;
         return (
           <Link
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            title={item.label}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 transition ${
+            className={`group relative inline-flex items-center gap-1.5 rounded-full py-2 transition ${iconOnly ? "px-2.5" : "px-3"} ${
               active ? "bg-muted text-ink" : "text-subtle hover:text-ink"
             }`}
           >
-            <item.icon className="size-4" aria-hidden="true" />
-            {/* Many app sections: icons only on smaller laptops, labels from 1280px */}
-            <span className={items.length > 5 ? "sr-only xl:not-sr-only" : ""}>{item.label}</span>
+            <item.icon className={iconOnly ? "size-[18px]" : "size-4"} aria-hidden="true" />
+            <span className={iconOnly ? "sr-only" : ""}>{item.label}</span>
+            {iconOnly && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-full left-1/2 z-50 mt-2 -translate-x-1/2 rounded-md bg-ink px-2 py-1 text-xs font-medium whitespace-nowrap text-canvas opacity-0 shadow-sm transition-opacity delay-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+              >
+                {item.label}
+              </span>
+            )}
           </Link>
         );
       })}

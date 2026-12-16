@@ -7,7 +7,7 @@ import { formatDay } from "@/lib/api";
 
 const SOON_MS = 2 * 86_400_000;
 
-/** A reminder under the header when a Premium pass ends within two days (passes never renew by themselves). */
+/** A reminder under the header when Premium (a pass or the free trial) ends within two days (passes never renew by themselves). */
 export default function PremiumEndingBanner() {
   const user = useCurrentUser();
   const [dismissed, setDismissed] = useState(true);
@@ -29,7 +29,7 @@ export default function PremiumEndingBanner() {
     <div className="border-b border-line bg-brand-soft/70 text-sm text-brand-deep">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
         <p>
-          Your Premium pass ends on <strong>{formatDay(until)}</strong>. Add a pass to keep everything unlocked.
+          Your {user?.onTrial ? "free Premium" : "Premium pass"} ends on <strong>{formatDay(until)}</strong>. Add a pass to keep everything unlocked.
         </p>
         <div className="flex items-center gap-1">
           <Link href="/premium" className="rounded-full bg-brand px-3.5 py-1.5 font-medium text-white hover:bg-brand-deep">

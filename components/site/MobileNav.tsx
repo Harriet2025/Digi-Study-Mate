@@ -39,7 +39,7 @@ export default function MobileNav() {
               ...(user && !user.isGuest
                 ? [
                     { href: "/drill", label: "Daily drill", icon: Flame },
-                    { href: "/premium", label: user.isPremium ? "Premium · active" : "Go Premium", icon: Sparkles },
+                    { href: "/premium", label: user.onTrial ? "Premium · free trial" : user.isPremium ? "Premium · active" : "Go Premium", icon: Sparkles },
                   ]
                 : []),
             ].map((item) => (

@@ -21,12 +21,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   api,
   ApiError,
+  fileProblem,
   isPhoto,
   LANGUAGE_OPTIONS,
   LEVEL_OPTIONS,
-  MAX_FILE_BYTES,
   MAX_FILES,
-  MAX_PHOTO_BYTES,
   MAX_PHOTOS,
   STYLE_OPTIONS,
   UPGRADE_EVENT,
@@ -49,15 +48,6 @@ const LENGTHS = [
 ];
 
 type Step = "pick" | "uploading" | "configure";
-
-/** Why a file can't be added, or null if it can. */
-function problemWith(file: File): string | null {
-  if (isPhoto(file)) return file.size > MAX_PHOTO_BYTES ? `“${file.name}” is larger than 15 MB.` : null;
-  const ext = file.name.split(".").pop()?.toLowerCase();
-  if (ext === "ppt") return `“${file.name}” is an old .ppt file. Save it as .pptx and add it again.`;
-  if (ext !== "pdf" && ext !== "pptx") return `“${file.name}” isn't a PDF, PowerPoint (.pptx) or photo.`;
-  return file.size > MAX_FILE_BYTES ? `“${file.name}” is larger than 25 MB. Try splitting it.` : null;
-}
 
 export default function UploadFlow({ initialDocumentId }: { initialDocumentId?: string }) {
   const [step, setStep] = useState<Step>(initialDocumentId ? "configure" : "pick");
@@ -98,8 +88,8 @@ export default function UploadFlow({ initialDocumentId }: { initialDocumentId?: 
 
   const addFiles = (picked: File[]) => {
     setError(null);
-    const problems = picked.map(problemWith).filter((p): p is string => p !== null);
-    const ok = picked.filter((f) => problemWith(f) === null);
+    const problems = picked.map(fileProblem).filter((p): p is string => p !== null);
+    const ok = picked.filter((f) => fileProblem(f) === null);
     const next = [...files, ...ok];
     const photos = next.filter(isPhoto).length;
     const over =

@@ -22,7 +22,9 @@ def set_premium(c, days: float | None = 365) -> None:
 
     user_id = c.get("/api/auth/me").json()["user"]["id"]
     with _session_factory()() as db:
-        db.get(User, user_id).premium_until = None if days is None else datetime.now() + timedelta(days=days)
+        user = db.get(User, user_id)
+        user.premium_until = None if days is None else datetime.now() + timedelta(days=days)
+        user.trial_until = None  # new accounts start on the free trial; tests choose the plan themselves
         db.commit()
 
 
@@ -55,8 +57,7 @@ def make_client(client):
         c = TestClient(app)
         r = c.post("/api/auth/signup", json={"name": name, "email": f"{uuid4().hex[:10]}@example.com", "password": "password123"})
         assert r.status_code == 201, r.text
-        if premium:
-            set_premium(c)
+        set_premium(c, 365 if premium else None)
         return c
 
     return make

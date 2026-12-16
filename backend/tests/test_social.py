@@ -109,3 +109,64 @@ def test_live_quiz_battle(client, make_client, clock):
     assert done["phase"] == "finished" and done["winner"] == "Test S." and len(done["review"]) == done["questionCount"]
     assert any(b["code"] == code for b in rival.get("/api/battles").json())
     assert make_client().get(f"/api/battles/{code}").status_code == 403  # not a player
+
+
+def _fake_quiz(monkeypatch, questions: list[dict]) -> list[str]:
+    import json
+
+    from app.ai import groq
+
+    prompts: list[str] = []
+
+    def chat(system, user, *, max_tokens, effort, response_format=None):
+        assert response_format["json_schema"]["name"] == "battle_quiz"
+        prompts.append(user)
+        return json.dumps({"questions": questions})
+
+    monkeypatch.setattr(groq, "_chat", chat)
+    return prompts
+
+
+def _question(i: int, **changes) -> dict:
+    return {"question": f"Question {i}?", "options": ["Right", "Wrong A", "Wrong B", "Wrong C"], "correctIndex": 0, "explanation": "Because.", **changes}
+
+
+def test_quiz_made_from_a_file(client, make_client, monkeypatch, clock):
+    room = client.post("/api/rooms", json={"name": "File quiz crew"}).json()
+    member = make_client("Adwoa Member")  # any member can host, not only the room's owner
+    member.post("/api/rooms/join", json={"code": room["joinCode"]})
+    doc_id = _upload(member)
+    prompts = _fake_quiz(
+        monkeypatch,
+        [_question(1), _question(1), _question(2, correctIndex=9), _question(3, options=["Same", "same", "x", "y"]), *[_question(i) for i in range(4, 12)]],
+    )
+
+    body = {"documentId": doc_id, "roomId": room["roomId"], "questionCount": 5}
+    assert client.post("/api/battles", json=body).status_code == 404  # someone else's file
+    assert member.post("/api/battles", json={**body, "guideId": doc_id}).status_code in (400, 422)  # one or the other
+    r = member.post("/api/battles", json=body)
+    assert r.status_code == 201 and r.json()["prep"] == "making" and r.json()["title"] == "sample"
+    assert len(prompts) == 1 and "Write 5 questions" in prompts[0]
+
+    code = r.json()["code"]
+    lobby = client.post(f"/api/battles/{code}/join").json()
+    assert lobby["prep"] is None and lobby["questionCount"] == 5  # repeats and broken questions are dropped
+    assert any(b["code"] == code for b in client.get(f"/api/rooms/{room['roomId']}").json()["battles"])
+
+    assert member.post(f"/api/battles/{code}/start").json()["phase"] == "countdown"
+    clock(6)
+    q = client.get(f"/api/battles/{code}").json()["question"]
+    assert sorted(q["options"]) == ["Right", "Wrong A", "Wrong B", "Wrong C"]
+    client.post(f"/api/battles/{code}/answer", json={"index": 0, "choice": q["options"].index("Right")})
+    clock(20)
+    assert client.get(f"/api/battles/{code}").json()["question"]["myPoints"] > 0  # the key follows the shuffled options
+
+
+def test_quiz_from_a_file_can_fail(client, monkeypatch):
+    doc_id = _upload(client)
+    _fake_quiz(monkeypatch, [_question(1)])
+    code = client.post("/api/battles", json={"documentId": doc_id}).json()["code"]
+    state = client.get(f"/api/battles/{code}").json()
+    assert state["prep"] == "failed" and state["prepError"]
+    assert client.post(f"/api/battles/{code}/start").status_code == 409
+    assert all(b["code"] != code for b in client.get("/api/battles").json())

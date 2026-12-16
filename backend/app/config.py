@@ -62,6 +62,8 @@ class Settings(BaseSettings):
     price_week: int = Field(default=1_000, ge=100)
     price_month: int = Field(default=3_000, ge=100)
     price_exam: int = Field(default=4_000, ge=100)
+    #: Days of free Premium every account starts with, before any pass has to be paid for.
+    trial_days: int = Field(default=30, ge=0)
     #: "Continue with Google" appears when both are set (Google Cloud console → OAuth client, type "Web application").
     google_client_id: str = ""
     google_client_secret: str = ""

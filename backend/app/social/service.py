@@ -8,7 +8,7 @@ import secrets
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..auth.scoping import acting_as
@@ -138,6 +138,10 @@ def my_rooms(db: Session, user: User) -> list[dict]:
         ]
 
 
+#: Quizzes whose questions couldn't be written aren't worth listing.
+_NOT_FAILED = or_(Battle.prep.is_(None), Battle.prep != "failed")
+
+
 def _week_start(today: date) -> date:
     return today - timedelta(days=today.weekday())
 
@@ -232,7 +236,7 @@ def room_detail(db: Session, user: User, room_id: str) -> dict:
     with acting_as(None):
         room, me = _membership(db, room_id, user.id)
         users = {u.id: u for u in db.scalars(select(User).where(User.id.in_([m.user_id for m in room.members])))}
-        battles = db.scalars(select(Battle).where(Battle.room_id == room.id).order_by(Battle.created_at.desc()).limit(10)).all()
+        battles = db.scalars(select(Battle).where(Battle.room_id == room.id, _NOT_FAILED).order_by(Battle.created_at.desc()).limit(10)).all()
         board = leaderboard(db, room)
         topics = topic_counts(db, room.shares)
         listening = live_session(db, room.id)
@@ -394,6 +398,8 @@ def start_battle(db: Session, user: User, code: str) -> Battle:
         battle = _battle(db, code)
         if battle.host_id != user.id:
             raise AppError("FORBIDDEN", 403, "Only the host can start the battle.")
+        if battle.prep is not None:
+            raise AppError("NOT_READY", 409, battle.prep_error or "The questions are still being written. Give it a moment.")
         if battle.status == "lobby":
             battle.status = "live"
             battle.started_at = _utcnow() + timedelta(seconds=COUNTDOWN_SECONDS)
@@ -501,6 +507,9 @@ def battle_summary(b: Battle) -> dict:
         "title": b.title,
         "status": b.status,
         "questionCount": len(b.questions),
+        #: Quizzes made from a file: "making" while the AI writes the questions, "failed" (with prepError) or null.
+        "prep": b.prep,
+        "prepError": b.prep_error,
         "playerCount": len(b.players),
         "roomId": b.room_id,
         "createdAt": b.created_at.isoformat() if b.created_at else None,
@@ -511,6 +520,6 @@ def battle_summary(b: Battle) -> dict:
 def my_battles(db: Session, user: User) -> list[dict]:
     with acting_as(None):
         battles = db.scalars(
-            select(Battle).join(BattlePlayer).where(BattlePlayer.user_id == user.id).order_by(Battle.created_at.desc()).limit(20)
+            select(Battle).join(BattlePlayer).where(BattlePlayer.user_id == user.id, _NOT_FAILED).order_by(Battle.created_at.desc()).limit(20)
         ).all()
         return [battle_summary(b) for b in battles]

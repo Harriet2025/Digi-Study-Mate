@@ -23,9 +23,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CountUp, DrawLine, RevealGroup, TypedHeading } from "@/components/motion/Gsap";
-import { api, ApiError, timeAgo, type EpisodeSummary, type GuideSummary, type LeaderboardEntry, type RoomDetail } from "@/lib/api";
+import { api, ApiError, timeAgo, type EpisodeSummary, type GuideSummary, type LeaderboardEntry, type RoomDetail, type UploadedDocument } from "@/lib/api";
 import { Button, ErrorNote, LoadingBlock, Spinner } from "@/components/ui";
 import ListenTogether from "./ListenTogether";
+import RoomQuiz from "./RoomQuiz";
 import SplitTopics from "./SplitTopics";
 
 /** How often the room refreshes, so a listening session someone else starts shows up. */
@@ -46,6 +47,7 @@ export default function RoomView({ roomId }: { roomId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [myGuides, setMyGuides] = useState<GuideSummary[]>([]);
   const [myEpisodes, setMyEpisodes] = useState<EpisodeSummary[]>([]);
+  const [myDocuments, setMyDocuments] = useState<UploadedDocument[]>([]);
   const [splitShare, setSplitShare] = useState<string | null>(null);
   const splitRef = useRef<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export default function RoomView({ roomId }: { roomId: string }) {
       .library()
       .then((lib) => {
         setMyGuides(lib.documents.flatMap((d) => d.guides.filter((g) => g.status === "ready")));
+        setMyDocuments(lib.documents.filter((d) => d.status === "ready"));
         setMyEpisodes(lib.documents.flatMap((d) => d.episodes.filter((e) => e.status === "ready")));
       })
       .catch(() => undefined);
@@ -313,34 +316,8 @@ export default function RoomView({ roomId }: { roomId: string }) {
           <h2 className="relative flex items-center gap-2 font-display text-xl font-bold">
             <Swords className="size-5 text-brand-soft" aria-hidden="true" /> Quiz battles
           </h2>
-          <p className="relative mt-1 text-sm text-canvas/70">Everyone answers the same questions at the same time. Faster correct answers score more.</p>
-          {myGuides.length > 0 ? (
-            <form
-              className="relative mt-5 flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const id = new FormData(e.currentTarget).get("guide") as string;
-                if (id)
-                  run("battle", async () => {
-                    const b = await api.createBattle({ guideId: id, roomId });
-                    router.push(`/battle/${b.code}`);
-                  });
-              }}
-            >
-              <select name="guide" aria-label="Battle on which study space" className="min-w-0 flex-1 rounded-full border border-canvas/20 bg-canvas/10 px-4 py-2.5 text-sm text-canvas">
-                {myGuides.map((g) => (
-                  <option key={g.guideId} value={g.guideId} className="text-ink">
-                    {g.title}
-                  </option>
-                ))}
-              </select>
-              <button type="submit" disabled={busy !== null} className="inline-flex items-center gap-2 rounded-full bg-canvas px-4 py-2.5 text-sm font-medium text-ink hover:bg-brand-soft disabled:opacity-60">
-                {busy === "battle" ? <Spinner className="size-4" /> : <Swords className="size-4" aria-hidden="true" />} Start
-              </button>
-            </form>
-          ) : (
-            <p className="relative mt-5 text-sm text-canvas/70">Make or save a study space to start a battle.</p>
-          )}
+          <p className="relative mt-1 text-sm text-canvas/70">Upload notes or pick a file, and the AI writes the questions. Everyone answers at the same time; faster correct answers score more.</p>
+          <RoomQuiz roomId={roomId} canHost={room.fullRanking} documents={myDocuments} guides={myGuides} />
           {room.battles.length > 0 && (
             <ul className="relative mt-5 space-y-2">
               {room.battles.map((b) => (
@@ -348,7 +325,7 @@ export default function RoomView({ roomId }: { roomId: string }) {
                   <Link href={`/battle/${b.code}`} className="flex items-center justify-between gap-3 rounded-xl bg-canvas/5 px-3 py-2.5 text-sm ring-1 ring-canvas/10 hover:bg-canvas/10">
                     <span className="truncate">{b.title}</span>
                     <span className="shrink-0 text-canvas/70">
-                      {b.status === "finished" ? `Won by ${b.winner}` : b.status === "live" ? "Live now" : `Lobby · ${b.code}`}
+                      {b.status === "finished" ? `Won by ${b.winner}` : b.status === "live" ? "Live now" : b.prep === "making" ? "Writing questions…" : `Lobby · ${b.code}`}
                     </span>
                   </Link>
                 </li>

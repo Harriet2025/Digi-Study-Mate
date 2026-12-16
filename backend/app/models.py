@@ -71,6 +71,8 @@ class User(TimestampMixin, Base):
     is_guest: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     #: Premium lasts until this moment (passes are paid for with mobile money or card through Paystack).
     premium_until: Mapped[datetime | None] = mapped_column(DateTime)
+    #: Every new account starts with free Premium until this moment (settings.trial_days).
+    trial_until: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 PLAN_IDS = ("week", "month", "exam")
@@ -744,6 +746,9 @@ class Battle(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(Enum(*BATTLE_STATUSES, name="battle_status"), nullable=False, default="lobby")
     started_at: Mapped[datetime | None] = mapped_column(DateTime)
     results_recorded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    #: Battles made from a file write their questions in the background: "making" → empty (ready) or "failed".
+    prep: Mapped[str | None] = mapped_column(String(10))
+    prep_error: Mapped[str | None] = mapped_column(String(500))
 
     players: Mapped[list["BattlePlayer"]] = relationship(back_populates="battle", cascade="all, delete-orphan", passive_deletes=True)
 

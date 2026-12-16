@@ -20,6 +20,7 @@ from .watch.service import fail_interrupted_watch
 from .ingestion.uploads import resume_unfinished
 from .projects.service import fail_interrupted_projects
 from .exams.service import fail_interrupted_exams
+from .social.quiz import fail_interrupted_quizzes
 from .schema import ensure_schema
 from .errors import AppError
 from .routers import ask, auth, billing, defense, documents, drill, episodes, exams, flashcards, guides, media, plan, projects, social, study
@@ -39,7 +40,7 @@ async def lifespan(_: FastAPI):
         from sqlalchemy.orm import Session
 
         with Session(get_engine()) as db:
-            failed = fail_interrupted_jobs(db) + fail_interrupted_guides(db) + fail_interrupted_watch(db) + fail_interrupted_projects(db) + fail_interrupted_exams(db)
+            failed = fail_interrupted_jobs(db) + fail_interrupted_guides(db) + fail_interrupted_watch(db) + fail_interrupted_projects(db) + fail_interrupted_exams(db) + fail_interrupted_quizzes(db)
             if failed:
                 logger.warning("Marked %d interrupted lesson(s) as failed", failed)
             resumed = resume_unfinished(db)

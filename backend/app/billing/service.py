@@ -34,8 +34,27 @@ def _user(db: Session) -> User | None:
     return db.get(User, user_id) if user_id else None
 
 
+def new_trial_end() -> datetime | None:
+    """When the free Premium of an account made now ends (None if trials are switched off)."""
+    days = get_settings().trial_days
+    return datetime.now() + timedelta(days=days) if days else None
+
+
+def premium_end(user: User | None) -> datetime | None:
+    """When the user's Premium ends, from paid passes or the free trial; None if they don't have Premium now."""
+    if user is None:
+        return None
+    end = max((d for d in (user.premium_until, user.trial_until) if d), default=None)
+    return end if end and end > datetime.now() else None
+
+
+def on_trial(user: User | None) -> bool:
+    """Premium right now, and only because of the free trial."""
+    return premium_end(user) is not None and not (user.premium_until and user.premium_until > datetime.now())
+
+
 def user_is_premium(user: User | None) -> bool:
-    return bool(user and user.premium_until and user.premium_until > datetime.now())
+    return premium_end(user) is not None
 
 
 def is_premium(db: Session) -> bool:
@@ -81,10 +100,13 @@ def plan_json(plan) -> dict:
 
 def billing_status(db: Session) -> dict:
     user = _user(db)
-    premium = user_is_premium(user)
+    ends = premium_end(user)
+    premium = ends is not None
     return {
         "plan": "premium" if premium else "free",
-        "premiumUntil": user.premium_until.isoformat() if premium and user and user.premium_until else None,
+        "premiumUntil": ends.isoformat() if ends else None,
+        "onTrial": on_trial(user),
+        "trialDays": get_settings().trial_days,
         "currency": get_settings().currency,
         "passes": [plan_json(p) for p in plans()],
         "limits": {"free": asdict(FREE), "premium": asdict(PREMIUM), "yours": asdict(PREMIUM if premium else FREE)},
@@ -154,7 +176,7 @@ def _grant(db: Session, payment: Payment, channel: str | None) -> None:
         return
     user = db.get(User, payment.user_id)
     now = datetime.now()
-    start = user.premium_until if user.premium_until and user.premium_until > now else now
+    start = premium_end(user) or now  # paid days are added after any free days still left
     user.premium_until = start + timedelta(days=plan.days)
     payment.channel = (channel or "")[:30] or None
     payment.paid_at = now

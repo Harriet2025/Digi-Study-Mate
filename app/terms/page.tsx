@@ -19,7 +19,7 @@ export default function TermsPage() {
       </section>
       <section>
         <h2>Beta</h2>
-        <p>Study Mate has a free plan and paid Premium passes. A pass is paid once through our payment provider, Paystack (mobile money or card), lasts for the number of days shown when you buy it, and never renews by itself. Features and limits may change, and we&apos;ll tell you before anything you&apos;ve paid for changes.</p>
+        <p>Study Mate has a free plan and paid Premium passes. Each new account starts with 30 days of Premium free of charge; when they end the account moves to the free plan, and you are only charged if you choose to buy a pass. A pass is paid once through our payment provider, Paystack (mobile money or card), lasts for the number of days shown when you buy it, and never renews by itself. Features and limits may change, and we&apos;ll tell you before anything you&apos;ve paid for changes.</p>
       </section>
       <section>
         <h2>Your account</h2>

@@ -13,6 +13,7 @@ export default function PremiumView() {
   const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [paying, setPaying] = useState<PassId | null>(null);
+  const [notOpen, setNotOpen] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -28,6 +29,8 @@ export default function PremiumView() {
   }, [load]);
 
   const pay = async (plan: PassId) => {
+    // Until the Paystack key is on the server there is nowhere to send them: say so instead of a dead button.
+    if (!billing?.paymentsReady) return setNotOpen(true);
     setPaying(plan);
     setError(null);
     try {
@@ -50,9 +53,11 @@ export default function PremiumView() {
     <div className="space-y-12">
       <PageHeader
         eyebrow="Premium"
-        title={premium ? "You're Premium" : "Study without limits"}
+        title={billing.onTrial ? `Premium is free for your first ${billing.trialDays} days` : premium ? "You're Premium" : "Study without limits"}
         description={
-          premium
+          billing.onTrial
+            ? `Everything is unlocked until ${formatDay(billing.premiumUntil!)} (${daysLeft} day${daysLeft === 1 ? "" : "s"} left), and there's nothing to pay. After that, buy a pass to keep Premium or carry on with the free plan.`
+            : premium
             ? `Your pass runs until ${formatDay(billing.premiumUntil!)}${daysLeft <= 2 ? `, which is ${daysLeft <= 1 ? "very soon" : "in 2 days"}. Add another pass to keep going.` : "."}`
             : "Pay for a week, a month or the whole exam season, with mobile money or a card. A pass never renews by itself."
         }
@@ -84,7 +89,7 @@ export default function PremiumView() {
                 <p className={`mt-4 flex-1 text-sm ${best ? "text-white/85" : ""}`}>{p.note}</p>
                 <button
                   type="button"
-                  disabled={!billing.paymentsReady || paying !== null}
+                  disabled={paying !== null}
                   onClick={() => pay(p.id)}
                   className={`mt-6 inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
                     best ? "bg-white text-brand hover:bg-brand-soft" : "bg-brand text-white hover:bg-brand-deep"
@@ -97,9 +102,15 @@ export default function PremiumView() {
             );
           })}
         </div>
+        {notOpen && (
+          <p role="status" className="mt-4 rounded-2xl border border-brand/20 bg-brand-soft/60 px-4 py-3 text-brand-deep">
+            We can&apos;t take payments just yet, so nothing was charged.{" "}
+            {premium ? `You have Premium until ${formatDay(billing.premiumUntil!)} anyway.` : "The free plan keeps working in the meantime."}
+          </p>
+        )}
         <p className="mt-4 text-sm text-subtle">
           {billing.paymentsReady
-            ? "You'll pay on Paystack's secure page with MTN MoMo, Telecel Cash, AirtelTigo Money or a card, and approve it on your phone. Adding a pass while you're Premium adds the days to the end."
+            ? "You'll pay on Paystack's secure page with MTN MoMo, Telecel Cash, AirtelTigo Money or a card, and approve it on your phone. Adding a pass while you're Premium, or during your free days, adds its days to the end."
             : "Payments are opening soon. Everything on the free plan works in the meantime."}
         </p>
       </section>

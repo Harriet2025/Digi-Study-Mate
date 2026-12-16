@@ -11,6 +11,7 @@ import logging
 from sqlalchemy import Engine, inspect, text
 from sqlalchemy.schema import CreateColumn
 
+from .billing.service import new_trial_end
 from . import models  # noqa: F401  (registers the tables)
 from .db import Base
 from .models import SOURCE_TYPES, STUDY_EVENT_KINDS
@@ -37,6 +38,9 @@ def ensure_schema(engine: Engine) -> list[str]:
                     ddl = ddl.replace(" NOT NULL", "")
                 conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {ddl}"))
                 changes.append(f"{table.name}.{column.name}")
+                if (table.name, column.name) == ("users", "trial_until") and (trial_ends := new_trial_end()):
+                    # Accounts made before the free trial existed get their free days from now.
+                    conn.execute(text("UPDATE users SET trial_until = :ends WHERE is_guest = :no"), {"ends": trial_ends, "no": False})
 
                 # ADD COLUMN doesn't carry the foreign key; add it so cascades work (MySQL only).
                 for fk in column.foreign_keys if is_mysql else ():

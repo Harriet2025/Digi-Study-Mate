@@ -1,13 +1,15 @@
 """Study rooms (shared study spaces, leaderboards) and live quiz battles."""
 
-from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from ..ask.service import transcribe
+from ..auth.scoping import as_current_user
 from ..billing.service import check_allowance, record_usage, require_premium
 from ..errors import AppError
+from ..social.quiz import create_file_battle, write_questions
 from ..social.together import (
     claim_topic,
     control_listen,
@@ -202,16 +204,32 @@ def listen_mp3(room_id: str, session_id: str, request: Request, db: Session = De
 
 
 class BattleBody(BaseModel):
-    guideId: str = Field(min_length=36, max_length=36)
+    """Either a lesson (its own quiz is used) or an uploaded file (the AI writes new questions from it)."""
+
+    guideId: str | None = Field(default=None, min_length=36, max_length=36)
+    documentId: str | None = Field(default=None, min_length=36, max_length=36)
+    #: Only for files; a lesson's quiz has its own length.
+    questionCount: int = Field(default=10, ge=5, le=20)
     roomId: str | None = Field(default=None, min_length=36, max_length=36)
     secondsPerQuestion: int = Field(default=20, ge=10, le=60)
 
+    @model_validator(mode="after")
+    def one_source(self) -> "BattleBody":
+        if bool(self.guideId) == bool(self.documentId):
+            raise ValueError("Choose either a lesson or a file.")
+        return self
+
 
 @router.post("/battles", status_code=201)
-def new_battle(body: BattleBody, request: Request, db: Session = Depends(get_db)) -> dict:
+def new_battle(body: BattleBody, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)) -> dict:
     """Hosting a battle is Premium; joining one is free."""
     require_premium(db, "Hosting a quiz battle")
-    battle = create_battle(db, request.state.user, guide_id=body.guideId, room_id=body.roomId, seconds=body.secondsPerQuestion)
+    user = request.state.user
+    if body.documentId:
+        battle = create_file_battle(db, user, document_id=body.documentId, room_id=body.roomId, seconds=body.secondsPerQuestion)
+        background.add_task(as_current_user(write_questions), battle.id, body.documentId, body.questionCount)
+        return battle_summary(battle)
+    battle = create_battle(db, user, guide_id=body.guideId, room_id=body.roomId, seconds=body.secondsPerQuestion)
     return battle_summary(battle)
 
 

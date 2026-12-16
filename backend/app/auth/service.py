@@ -13,6 +13,7 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..billing.service import new_trial_end, on_trial, premium_end
 from ..config import get_settings
 from ..errors import AppError
 from ..models import OWNED_MODELS, PasswordReset, User, UserSession
@@ -77,6 +78,7 @@ def normalize_email(email: str) -> str:
 
 
 def user_json(user: User) -> dict:
+    ends = premium_end(user)
     return {
         "id": user.id,
         "name": user.name,
@@ -85,8 +87,9 @@ def user_json(user: User) -> dict:
         "hasPassword": bool(user.password_hash),
         "hasGoogle": bool(user.google_sub),
         "isGuest": user.is_guest,
-        "isPremium": bool(user.premium_until and user.premium_until > datetime.now()),
-        "premiumUntil": user.premium_until.isoformat() if user.premium_until else None,
+        "isPremium": ends is not None,
+        "premiumUntil": ends.isoformat() if ends else None,
+        "onTrial": on_trial(user),
     }
 
 
@@ -96,6 +99,8 @@ def _create_user(db: Session, **fields) -> User:
         db.scalar(select(func.count(User.id)).where(User.is_guest.is_(False))) or 0
     ) == 0
     user = User(**fields)
+    if not user.is_guest:
+        user.trial_until = new_trial_end()
     db.add(user)
     try:
         db.flush()
@@ -126,6 +131,7 @@ def register(db: Session, *, name: str, email: str, password: str, guest: User |
     if guest is not None and guest.is_guest:
         guest = db.merge(guest)
         guest.name, guest.email, guest.password_hash, guest.is_guest = name[:120], email, hash_password(password), False
+        guest.trial_until = new_trial_end()
         db.commit()
         return guest
     user = _create_user(db, name=name[:120], email=email, password_hash=hash_password(password))

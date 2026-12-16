@@ -138,10 +138,27 @@ export default function BattleView({ code }: { code: string }) {
               ))}
             </ul>
           </div>
-          {state.isHost ? (
+          {state.prep === "failed" ? (
+            <div className="mt-8 space-y-3">
+              <p className="text-brand-soft">{state.prepError ?? "The questions couldn't be written."}</p>
+              <Link href={state.roomId ? `/rooms/${state.roomId}` : "/rooms"} className="inline-flex rounded-full bg-canvas px-6 py-3 font-medium text-ink hover:bg-brand-soft">
+                Try again with another file
+              </Link>
+            </div>
+          ) : state.prep === "making" ? (
+            <p className="mt-8 flex items-center justify-center gap-2 text-canvas/80" aria-live="polite">
+              <Spinner className="size-4" /> Writing the questions from the file. Friends can join while you wait.
+            </p>
+          ) : state.isHost ? (
             <button
               type="button"
-              onClick={async () => setState(await api.startBattle(code))}
+              onClick={async () => {
+                try {
+                  setState(await api.startBattle(code));
+                } catch (err) {
+                  setError(err instanceof ApiError ? err.message : "Couldn't start the battle. Please try again.");
+                }
+              }}
               disabled={state.players.length < 1}
               className="mt-8 inline-flex items-center gap-2 rounded-full bg-canvas px-8 py-3.5 font-medium text-ink hover:bg-brand-soft"
             >

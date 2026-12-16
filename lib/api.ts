@@ -258,6 +258,9 @@ export interface PlanLimits {
 export interface BillingStatus {
   plan: "free" | "premium";
   premiumUntil: string | null;
+  /** Premium right now because of the free days every new account starts with. */
+  onTrial: boolean;
+  trialDays: number;
   currency: string;
   passes: { id: PassId; name: string; days: number; amount: number; note: string }[];
   limits: { free: PlanLimits; premium: PlanLimits; yours: PlanLimits };
@@ -588,6 +591,9 @@ export interface BattleSummary {
   title: string;
   status: "lobby" | "live" | "finished";
   questionCount: number;
+  /** Quizzes made from a file: "making" while the AI writes the questions, then null (or "failed", with prepError). */
+  prep: "making" | "failed" | null;
+  prepError: string | null;
   playerCount: number;
   roomId: string | null;
   createdAt: string | null;
@@ -866,7 +872,8 @@ export const api = {
   endListening: (roomId: string, sessionId: string) => request<void>(`/api/rooms/${roomId}/listen/${sessionId}`, { method: "DELETE" }),
 
   battles: () => request<BattleSummary[]>("/api/battles"),
-  createBattle: (body: { guideId: string; roomId?: string; secondsPerQuestion?: number }) => request<BattleSummary>("/api/battles", json("POST", body)),
+  /** From a lesson's own quiz (guideId), or from an uploaded file the AI writes new questions on (documentId). */
+  createBattle: (body: ({ guideId: string } | { documentId: string; questionCount?: number }) & { roomId?: string; secondsPerQuestion?: number }) => request<BattleSummary>("/api/battles", json("POST", body)),
   joinBattle: (code: string) => request<BattleState>(`/api/battles/${code}/join`, { method: "POST" }),
   startBattle: (code: string) => request<BattleState>(`/api/battles/${code}/start`, { method: "POST" }),
   battle: (code: string) => request<BattleState>(`/api/battles/${code}`),
@@ -901,6 +908,15 @@ const PHOTOS_PER_REQUEST = 10;
 
 export function isPhoto(file: File): boolean {
   return file.type.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+}
+
+/** Why a file can't be uploaded as notes, or null if it can. */
+export function fileProblem(file: File): string | null {
+  if (isPhoto(file)) return file.size > MAX_PHOTO_BYTES ? `“${file.name}” is larger than 15 MB.` : null;
+  const ext = file.name.split(".").pop()?.toLowerCase();
+  if (ext === "ppt") return `“${file.name}” is an old .ppt file. Save it as .pptx and add it again.`;
+  if (ext !== "pdf" && ext !== "pptx") return `“${file.name}” isn't a PDF, PowerPoint (.pptx) or photo.`;
+  return file.size > MAX_FILE_BYTES ? `“${file.name}” is larger than 25 MB. Try splitting it.` : null;
 }
 
 /** Shrinks a phone photo to at most 1600px (JPEG) before upload, keeping it the right way up. */

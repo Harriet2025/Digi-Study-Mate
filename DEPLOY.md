@@ -20,6 +20,8 @@ The website forwards `/api/*` and `/media/*` to the API, so the only thing linki
    | `YOUTUBE_API_KEY` | optional |
    | `GROQ_TPM_LIMIT` | `8000` on Groq's free tier |
    | `APP_URL` | your Vercel address, e.g. `https://study-mate.vercel.app` (needed for secure logins and Google) |
+   | `PAYSTACK_SECRET_KEY` | your Paystack secret key. Until it's set, the Premium page says payments aren't open yet. Start with the test key, then switch to the live one |
+   | `TRIAL_DAYS` | optional: days of free Premium for new accounts (default `30`) |
    | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | optional, for "Continue with Google" (see below) |
 
 5. Add a disk for audio, uploads and decks: right-click the API service, choose **Attach Volume**, and set the mount path to `/data`. The Dockerfile already stores files in `/data/media`.

@@ -95,7 +95,7 @@ export default function AccountMenu() {
                 { href: "/library", label: "My library" },
                 { href: "/drill", label: "Daily drill" },
                 { href: "/progress", label: "My progress" },
-                { href: "/premium", label: user.isPremium ? "Premium · active" : "Go Premium" },
+                { href: "/premium", label: user.onTrial ? "Premium · free trial" : user.isPremium ? "Premium · active" : "Go Premium" },
               ].map((item) => (
                 <Link key={item.href} role="menuitem" href={item.href} className="block rounded-xl px-3 py-2 text-sm hover:bg-muted">
                   {item.label}

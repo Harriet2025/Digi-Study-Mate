@@ -194,3 +194,64 @@ def test_buying_a_pass_with_mobile_money(make_client, paystack):
     doc = c.post("/api/uploads", json={"title": ""}).json()["documentId"]
     for _ in range(4):
         assert c.post(f"/api/uploads/{doc}/file", files=_pdf()).status_code == 200
+
+
+def _set_user(c, **values) -> None:
+    from app.db import _session_factory
+    from app.models import User
+
+    user_id = c.get("/api/auth/me").json()["user"]["id"]
+    with _session_factory()() as db:
+        for key, value in values.items():
+            setattr(db.get(User, user_id), key, value)
+        db.commit()
+
+
+def test_new_accounts_get_30_days_free(client, paystack):
+    from uuid import uuid4
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    c = TestClient(app)
+    user = c.post("/api/auth/signup", json={"name": "New Student", "email": f"{uuid4().hex[:10]}@example.com", "password": "password123"}).json()["user"]
+    assert user["isPremium"] and user["onTrial"]
+    status = c.get("/api/billing").json()
+    trial_end = datetime.fromisoformat(status["premiumUntil"])
+    assert status["plan"] == "premium" and status["onTrial"] and status["trialDays"] == 30
+    assert timedelta(days=29, hours=23) < trial_end - datetime.now() <= timedelta(days=30)
+    assert status["limits"]["yours"]["lessons_per_month"] is None
+
+    # Paying during the trial loses nothing: the paid days start when the free ones end.
+    reference = c.post("/api/billing/checkout", json={"plan": "week"}).json()["reference"]
+    paystack["verify"] = {"status": "success", "amount": 1000, "currency": "GHS", "channel": "mobile_money"}
+    paid = c.get(f"/api/billing/verify?reference={reference}").json()["billing"]
+    assert datetime.fromisoformat(paid["premiumUntil"]) == trial_end + timedelta(days=7) and not paid["onTrial"]
+
+    # Once the trial is over the account is on the free plan.
+    _set_user(c, premium_until=None, trial_until=datetime.now() - timedelta(minutes=1))
+    status = c.get("/api/billing").json()
+    assert status["plan"] == "free" and status["premiumUntil"] is None and not status["onTrial"]
+
+
+def test_existing_accounts_get_the_trial_when_it_launches(tmp_path):
+    from sqlalchemy import create_engine, text
+
+    from app.db import Base
+    from app.schema import ensure_schema
+
+    engine = create_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE users DROP COLUMN trial_until"))
+        for uid, guest in (("old", 0), ("guest", 1)):
+            conn.execute(text("INSERT INTO users (id, email, name, is_guest) VALUES (:id, :id, :id, :g)"), {"id": uid, "g": guest})
+    assert "users.trial_until" in ensure_schema(engine)
+    with engine.begin() as conn:
+        ends = dict(conn.execute(text("SELECT id, trial_until FROM users")).all())
+        assert ends["old"] and ends["guest"] is None
+        conn.execute(text("UPDATE users SET trial_until = NULL"))
+    ensure_schema(engine)  # only the first time: restarting never hands out another trial
+    with engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM users WHERE trial_until IS NOT NULL")).scalar() == 0

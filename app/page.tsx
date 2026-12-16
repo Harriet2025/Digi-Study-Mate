@@ -340,7 +340,7 @@ const TIERS: { name: string; price: string; note: string; items: string[]; cta: 
   {
     name: "Free",
     price: "GH₵0",
-    note: "With a free account, forever",
+    note: "Yours to keep after the free 30 days",
     items: [
       "3 new lessons a month, with audio in a standard voice",
       "Flashcards and a daily drill that keeps your streak 🔥",
@@ -354,8 +354,8 @@ const TIERS: { name: string; price: string; note: string; items: string[]; cta: 
   },
   {
     name: "Premium",
-    price: "From GH₵10",
-    note: "a week · GH₵30 a month · GH₵40 for exam season",
+    price: "Free for 30 days",
+    note: "Then from GH₵10 a week · GH₵30 a month · GH₵40 for exam season",
     items: [
       "Unlimited lessons with natural, human-like voices",
       "Watch mode: every lesson as an animated video",
@@ -365,7 +365,7 @@ const TIERS: { name: string; price: string; note: string; items: string[]; cta: 
       "The full class ranking in your rooms",
       "Talk to your tutor during lessons, and listen offline",
     ],
-    cta: "Start free, upgrade any time",
+    cta: "Start your 30 free days",
     href: START_HREF,
     highlight: true,
   },
@@ -376,8 +376,8 @@ function Pricing() {
     <section id="pricing" className="mx-auto max-w-5xl px-4 py-20 sm:px-6 md:py-24">
       <Reveal className="text-center">
         <Eyebrow>Pricing</Eyebrow>
-        <h2 className="mt-3 font-display text-3xl font-bold tracking-tight sm:text-4xl">Start free. Go Premium when exams get close.</h2>
-        <p className="mx-auto mt-3 max-w-xl text-subtle">Pay for a week, a month or the exam season with mobile money or a card. Passes never renew by themselves.</p>
+        <h2 className="mt-3 font-display text-3xl font-bold tracking-tight sm:text-4xl">Your first 30 days of Premium are free.</h2>
+        <p className="mx-auto mt-3 max-w-xl text-subtle">No card or mobile money needed to start. After 30 days, buy a pass for a week, a month or the exam season, or carry on with the free plan. Nothing renews by itself.</p>
       </Reveal>
       <div className="mx-auto mt-12 grid max-w-3xl grid-cols-1 gap-5 md:grid-cols-2">
         {TIERS.map((t) => (

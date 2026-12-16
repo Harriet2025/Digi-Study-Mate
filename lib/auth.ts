@@ -10,8 +10,10 @@ export type User = {
   /** A free trial account made by uploading before signing up. */
   isGuest: boolean;
   isPremium: boolean;
-  /** When the current Premium pass ends (ISO time), or null. */
+  /** When Premium ends, whether from a paid pass or the free trial (ISO time), or null. */
   premiumUntil: string | null;
+  /** Premium right now because of the free days every new account starts with. */
+  onTrial: boolean;
 };
 
 export const SESSION_COOKIE = "sm_session";
